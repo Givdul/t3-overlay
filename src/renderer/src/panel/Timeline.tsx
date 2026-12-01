@@ -15,6 +15,7 @@ import {
   LoaderCircle,
   Pencil,
   Search,
+  Sparkles,
   Terminal,
   TriangleAlert,
   Wrench,
@@ -670,14 +671,43 @@ function CommandRow({ item, streaming, connection }: { item: PanelItem; streamin
   );
 }
 
+/**
+ * The skill a tool call invoked, or null for any other tool. T3 records one as a dynamic tool titled
+ * `Skill: <name>`, whose input names it too (Claude's `Skill` tool takes `{ skill, args? }`).
+ */
+function skillName(item: PanelItem): string | null {
+  if (item.title?.startsWith("Skill: ") === true) {
+    const name = item.title.slice("Skill: ".length).trim();
+
+    if (name !== "") return name;
+  }
+
+  if (item.toolName !== "Skill" || item.toolInput === undefined) return null;
+
+  try {
+    const input: { skill?: string } | null = JSON.parse(item.toolInput);
+    const name = input?.skill?.trim() ?? "";
+
+    return name === "" ? null : name;
+  } catch {
+    // Input that isn't JSON, or whose `skill` isn't text, names no skill.
+    return null;
+  }
+}
+
 function ToolRow({ item }: { item: PanelItem }) {
   const [open, setOpen] = useState(false);
   const { full, error } = useFullItem(item, open);
   const output = (full ?? item).output ?? null;
   const input = item.toolInput;
+  const skill = skillName(item);
 
   return (
-    <Expandable icon={<Wrench size={13} />} label="Called" detail={item.toolName ?? ""}>
+    <Expandable
+      icon={skill !== null ? <Sparkles size={13} /> : <Wrench size={13} />}
+      label={skill !== null ? "Skill" : "Called"}
+      detail={skill ?? item.toolName ?? item.title ?? ""}
+    >
       {input !== undefined && <CodeBlock text={input} />}
       {error !== null ? (
         <p className="text-[11px] text-t3-muted">Could not load the output: {error}</p>
