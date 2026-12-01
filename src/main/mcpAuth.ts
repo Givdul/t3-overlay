@@ -6,8 +6,10 @@ import type { T3Server } from "./t3";
 // it at approval-required and refuses to act on a full-access thread; the grant is the one way to
 // store an access level above that. This is the browser side of that flow without a browser: the
 // overlay asks for the approval and posts the decision with its own `/ws` session, then reads the code
-// out of the redirect T3 would have followed. Every URL comes from the pid-verified origin, the
-// resource is exactly `${origin}/mcp`, and the granted token is used against that URL and no other.
+// out of the redirect T3 would have followed. Registration and token endpoints come from T3's RFC 9728
+// and RFC 8414 metadata (falling back to T3's built-in paths), while `/approval` and `/decision` stay
+// fixed because they are T3-specific. Every request stays on the pid-verified origin with redirects
+// refused, and the resource is always exactly `${origin}/mcp`, matching what the MCP client calls.
 
 /** The client name T3 registers, and so the label its session list shows the grant under. */
 export const GRANT_CLIENT_NAME = "t3-overlay grant";
@@ -16,6 +18,12 @@ export const GRANT_CLIENT_NAME = "t3-overlay grant";
 const REDIRECT_URI = "http://127.0.0.1:1/cb";
 
 const REQUEST_TIMEOUT_MS = 15_000;
+
+/** T3's paths, used when its metadata is missing, unreadable, or names another origin. */
+const DEFAULT_REGISTRATION_PATH = "/oauth/mcp/register";
+const DEFAULT_TOKEN_PATH = "/oauth/mcp/token";
+const RESOURCE_METADATA_PATH = "/.well-known/oauth-protected-resource/mcp";
+const AUTHORIZATION_SERVER_METADATA_PATH = "/.well-known/oauth-authorization-server";
 
 /** A managed policy's cap, as `/approval` reports it; the grant cannot exceed it. */
 export interface RuntimeModeCeiling {
@@ -89,6 +97,30 @@ interface TokenReply extends OAuthRefusal {
   expires_in?: number;
 }
 
+/** RFC 9728's protected-resource metadata, the fields read from it. */
+interface ResourceMetadata {
+  resource?: string;
+  authorization_servers?: string[];
+}
+
+/** RFC 8414's authorization-server metadata, the fields read from it. */
+interface AuthorizationServerMetadata {
+  issuer?: string;
+  registration_endpoint?: string;
+  token_endpoint?: string;
+}
+
+/** Where the flow registers and exchanges, as paths on the server's origin. */
+interface Endpoints {
+  registrationPath: string;
+  tokenPath: string;
+}
+
+const DEFAULT_ENDPOINTS: Endpoints = {
+  registrationPath: DEFAULT_REGISTRATION_PATH,
+  tokenPath: DEFAULT_TOKEN_PATH,
+};
+
 const base64Url = (bytes: Buffer) => bytes.toString("base64url");
 
 /**
@@ -101,7 +133,8 @@ export async function grantRemoteControl(
   session: string,
   consent: (consent: GrantConsent) => Promise<boolean>,
 ): Promise<Granted | null> {
-  const clientId = await register(server);
+  const endpoints = await discover(server);
+  const clientId = await register(server, endpoints.registrationPath);
   const verifier = base64Url(randomBytes(32));
 
   const authorization: Authorization = {
@@ -125,11 +158,81 @@ export async function grantRemoteControl(
 
   const redirect = await decisionOf(server, session, authorization, approval.csrfToken);
 
-  return exchange(server, authorization, verifier, codeOf(redirect, authorization.state, server.origin));
+  return exchange(server, endpoints.tokenPath, authorization, verifier, codeOf(redirect, authorization.state, server.origin));
 }
 
-async function register(server: T3Server): Promise<string> {
-  const { client_id: clientId } = await sendJson<RegisteredClient>(server, "/oauth/mcp/register", {
+/**
+ * The registration and token paths T3's metadata names, kept only when the metadata matches this
+ * resource and issuer (RFC 9728 §3.3, RFC 8414 §3.3) and each URL sits on the server's own origin.
+ * A missing, refused, mismatched, or unreadable document leaves T3's built-in paths in place.
+ */
+async function discover(server: T3Server): Promise<Endpoints> {
+  const resource = `${server.origin}/mcp`;
+  const resourceMetadata = await metadataOf<ResourceMetadata>(server, RESOURCE_METADATA_PATH);
+
+  if (resourceMetadata.resource !== undefined && resourceMetadata.resource !== resource) {
+    return DEFAULT_ENDPOINTS;
+  }
+
+  const advertisedIssuer = resourceMetadata.authorization_servers?.[0];
+
+  if (advertisedIssuer !== undefined && advertisedIssuer !== server.origin) {
+    return DEFAULT_ENDPOINTS;
+  }
+
+  const authorizationServer = await metadataOf<AuthorizationServerMetadata>(server, AUTHORIZATION_SERVER_METADATA_PATH);
+
+  if (authorizationServer.issuer !== undefined && authorizationServer.issuer !== server.origin) {
+    return DEFAULT_ENDPOINTS;
+  }
+
+  return {
+    registrationPath: pathOf(authorizationServer.registration_endpoint, server.origin) ?? DEFAULT_REGISTRATION_PATH,
+    tokenPath: pathOf(authorizationServer.token_endpoint, server.origin) ?? DEFAULT_TOKEN_PATH,
+  };
+}
+
+/**
+ * One metadata document, or no fields when T3 does not serve it, refuses it, redirects it, or answers
+ * something unreadable. Its URLs are checked where they are read, by `sameOriginUrl`.
+ */
+async function metadataOf<T extends object>(server: T3Server, path: string): Promise<Partial<T>> {
+  try {
+    const response = await fetch(`${server.origin}${path}`, {
+      redirect: "error",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+
+    if (!response.ok) return {};
+
+    return (await response.json()) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+/** `value` as a URL on `origin`, or null when it is absent, does not parse, or names another origin. */
+function sameOriginUrl(value: string | undefined, origin: string): URL | null {
+  if (value === undefined) return null;
+
+  try {
+    const url = new URL(value);
+
+    return url.origin === origin ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A same-origin endpoint as the path `post` puts after the origin, so the request cannot leave it. */
+function pathOf(value: string | undefined, origin: string): string | null {
+  const url = sameOriginUrl(value, origin);
+
+  return url === null ? null : `${url.pathname}${url.search}`;
+}
+
+async function register(server: T3Server, path: string): Promise<string> {
+  const { client_id: clientId } = await sendJson<RegisteredClient>(server, path, {
     client_name: GRANT_CLIENT_NAME,
     redirect_uris: [REDIRECT_URI],
     token_endpoint_auth_method: "none",
@@ -164,11 +267,17 @@ async function decisionOf(server: T3Server, session: string, authorization: Auth
   return redirectTo;
 }
 
-async function exchange(server: T3Server, authorization: Authorization, verifier: string, code: string): Promise<Granted> {
+async function exchange(
+  server: T3Server,
+  path: string,
+  authorization: Authorization,
+  verifier: string,
+  code: string,
+): Promise<Granted> {
   // T3 spends the code when it arrives, so a retry could only be refused.
   const { access_token: token, expires_in: expiresIn } = await send<TokenReply>(
     server,
-    "/oauth/mcp/token",
+    path,
     {
       headers: new Headers({ "content-type": "application/x-www-form-urlencoded" }),
       body: new URLSearchParams({

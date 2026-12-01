@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -127,8 +127,40 @@ async function loadToken(): Promise<string | null> {
   }
 }
 
+/**
+ * Where `t3` is installed, from a fixed list rather than `PATH`: a packaged app on macOS starts with a
+ * minimal `PATH`, and a stale nvm or npx shim earlier on it could answer instead. The desktop app's
+ * shim comes first, then the CLI installer's, then the usual per-user and Homebrew locations. With
+ * none present, the desktop shim's path is returned, so the spawn error names it.
+ */
+function t3Cli(): string {
+  const binName = process.platform === "win32" ? "t3.cmd" : "t3";
+  const primary = join(T3_HOME, "bin", binName);
+  const candidates = [primary, join(homedir(), ".local", "bin", binName)];
+
+  if (process.platform !== "win32") {
+    candidates.push(join(homedir(), "bin", "t3"));
+
+    if (process.platform === "darwin") candidates.push("/opt/homebrew/bin/t3");
+    candidates.push("/usr/local/bin/t3");
+  }
+
+  return candidates.find(isExecutableFile) ?? primary;
+}
+
+/** A regular, executable file after symlinks; a directory, broken link, or non-executable file is skipped. */
+function isExecutableFile(path: string): boolean {
+  try {
+    if (!statSync(path).isFile()) return false;
+    if (process.platform !== "win32") accessSync(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function runT3(args: string[]): Promise<string> {
-  const cli = join(T3_HOME, "bin", process.platform === "win32" ? "t3.cmd" : "t3");
+  const cli = t3Cli();
   return new Promise((resolve, reject) => {
     // .cmd shims run through cmd.exe. The arguments are fixed, and every session id is checked
     // against /^[\w-]+$/ first, so the joined string carries no command.
