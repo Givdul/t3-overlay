@@ -150,6 +150,8 @@ interface WireCapabilityModel {
 
 interface WireCapabilityProvider {
   providerInstanceId: string;
+  /** The provider's driver kind, e.g. "codex". */
+  driverKind?: string;
   displayName?: string;
   models: WireCapabilityModel[];
   /** The permission modes the provider supports; absent means every one. */
@@ -812,19 +814,21 @@ export function startRemote(options: RemoteOptions): Remote {
     const providers = capabilities.providers.flatMap((provider) => {
       if (provider.constraints.length > 0 || provider.models.length === 0) return [];
 
-      return [
-        {
-          instanceId: provider.providerInstanceId,
-          displayName: provider.displayName ?? provider.providerInstanceId,
-          // `t3_thread_launch` takes a plan mode for every provider.
-          showInteractionModeToggle: true,
-          supportedRuntimeModes: provider.runtimeModes ?? [],
-          models: provider.models.map(modelOf),
-          // Neither `/mcp` nor this socket reads that machine's commands or skills.
-          commands: [],
-          skills: [],
-        },
-      ];
+      const entry: PanelModelProvider = {
+        instanceId: provider.providerInstanceId,
+        displayName: provider.displayName ?? provider.providerInstanceId,
+        // `t3_thread_launch` takes a plan mode for every provider.
+        showInteractionModeToggle: true,
+        supportedRuntimeModes: provider.runtimeModes ?? [],
+        models: provider.models.map(modelOf),
+        // Neither `/mcp` nor this socket reads that machine's commands or skills.
+        commands: [],
+        skills: [],
+      };
+
+      if (provider.driverKind !== undefined) entry.driver = provider.driverKind;
+
+      return [entry];
     });
 
     catalogs.set(environmentId, providers);

@@ -1,4 +1,4 @@
-import { Check, ChevronUp, CircleDashed } from "lucide-react";
+import { Check, CircleDashed } from "lucide-react";
 import { useState } from "react";
 import type { PanelProject } from "../../../shared/panel";
 import { ProjectGlyph } from "../ThreadIcon";
@@ -26,20 +26,20 @@ export function ProjectPicker({ projects, current, onSelect }: ProjectPickerProp
         title={current === null ? "Choose a project" : `New thread in ${projectName(current)}`}
         aria-haspopup="listbox"
         aria-expanded={open}
+        data-open={open}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => setOpen((value) => !value)}
-        className="flex h-6 min-w-0 items-center gap-1 rounded-full px-1.5 text-[11px] transition-colors hover:bg-t3-accent"
+        className="flex h-6 min-w-0 items-center gap-1 rounded-[var(--t3-control-radius)] px-1.5 text-xs whitespace-nowrap text-t3-muted outline-none hover:bg-t3-accent hover:text-t3-fg data-[open=true]:bg-t3-accent data-[open=true]:text-t3-fg"
       >
-        <ProjectMark project={current} size={13} />
-        <span className="min-w-0 truncate text-t3-fg">{current === null ? "Choose a project" : projectName(current)}</span>
-        <ChevronUp size={11} className="shrink-0 text-t3-muted" />
+        <ProjectMark project={current} size={12} />
+        <span className="min-w-0 truncate">{current === null ? "Choose a project" : projectName(current)}</span>
       </button>
 
       {open && (
         <div
           role="listbox"
           aria-label="Project"
-          className="absolute bottom-full left-0 z-20 mb-1 w-[230px] overflow-hidden rounded-xl border border-[var(--t3-border)] bg-[var(--t3-popover)] shadow-xl shadow-black/40"
+          className="t3-dropdown-glass absolute bottom-full left-0 z-30 mb-1.5 w-[230px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg shadow-[var(--t3-shadow-dropdown)]"
         >
           <div className="panel-scroll max-h-[min(16rem,55vh)] overflow-y-auto p-1">
             {projects.map((project) => {
@@ -56,11 +56,11 @@ export function ProjectPicker({ projects, current, onSelect }: ProjectPickerProp
                     onSelect(project);
                     setOpen(false);
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] text-t3-fg transition-colors hover:bg-t3-accent"
+                  className="flex min-h-8 w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-sm text-t3-fg outline-none hover:bg-[color-mix(in_srgb,var(--t3-foreground)_9%,transparent)]"
                 >
                   <ProjectMark project={project} size={16} />
                   <span className="min-w-0 flex-1 truncate">{projectName(project)}</span>
-                  {selected && <Check size={13} className="shrink-0 text-t3-fg" />}
+                  {selected && <Check size={14} className="shrink-0" />}
                 </button>
               );
             })}

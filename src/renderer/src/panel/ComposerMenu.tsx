@@ -1,7 +1,8 @@
 import { FileText, Folder, Sparkles } from "lucide-react";
 import type { ComposerMenuItem, ComposerMenuState } from "./useComposerMenu";
 
-// The composer's suggestion drawer: T3's own `/`, `$` and `@` menus, compact enough for the panel.
+// The composer's suggestion drawer: T3's own `/`, `$` and `@` menus, attached to the card's top edge
+// and rising from behind it (apps/web/src/components/chat/ComposerCommandMenu.tsx, ComposerBanner.tsx).
 // The composer keeps the keyboard; hovering a row moves the highlight, and the pick is the composer's.
 
 interface ComposerMenuProps {
@@ -11,15 +12,15 @@ interface ComposerMenuProps {
 
 export function ComposerMenu({ menu, onPick }: ComposerMenuProps) {
   return (
-    <div className="absolute inset-x-2 bottom-full z-20 mb-1 overflow-hidden rounded-xl border border-[var(--t3-border)] bg-[var(--t3-popover)] shadow-xl shadow-black/40">
+    <div className="absolute inset-x-4 bottom-full z-0 -mb-[calc(1rem+1px)] overflow-hidden rounded-t-2xl border border-b-0 border-[var(--t3-composer-outline)] bg-[color-mix(in_srgb,var(--t3-surface-raised)_82%,transparent)] pb-[calc(1rem+1px)] shadow-[var(--t3-shadow-composer)] backdrop-blur-[var(--t3-glass-blur)] backdrop-saturate-[var(--t3-glass-saturation)]">
       <div
         role="listbox"
         aria-label={menu.kind === "slash" ? "Commands" : menu.kind === "skill" ? "Skills" : "Files and folders"}
         data-composer-menu-list
-        className="panel-scroll max-h-[min(14rem,50vh)] overflow-y-auto p-1"
+        className="panel-scroll max-h-[min(14rem,40vh)] overflow-y-auto p-1.5"
       >
         {menu.items.length === 0 ? (
-          <p className="px-2 py-2 text-[11px] text-t3-muted">{menu.emptyText}</p>
+          <p className="px-3 py-2 text-xs text-t3-muted">{menu.emptyText}</p>
         ) : (
           menu.items.map((item) => (
             <ComposerMenuRow
@@ -54,17 +55,22 @@ function ComposerMenuRow(props: {
       }}
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => props.onPick(props.item)}
-      className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors ${
-        props.active ? "bg-t3-accent" : ""
-      }`}
+      className={`flex min-h-8 w-full items-center gap-2 rounded-lg px-2 py-1 text-left ${props.active ? "bg-t3-accent" : ""}`}
     >
       <ItemIcon kind={props.item.kind} />
-      <span className="min-w-0 max-w-[45%] shrink-0 truncate text-[12px] font-medium text-t3-fg">{props.item.label}</span>
-      {props.item.description !== "" && (
-        <span className="min-w-0 flex-1 truncate text-[11px] text-t3-muted">{props.item.description}</span>
-      )}
+      <span className="min-w-0 max-w-[45%] shrink-0 truncate text-xs font-medium text-t3-fg">
+        {props.item.label.startsWith("/skill:") ? (
+          <>
+            <span className="text-t3-muted">/skill:</span>
+            {props.item.label.slice("/skill:".length)}
+          </>
+        ) : (
+          props.item.label
+        )}
+      </span>
+      {props.item.description !== "" && <span className="min-w-0 flex-1 truncate text-xs text-t3-muted">{props.item.description}</span>}
       {props.item.badge !== undefined && (
-        <span className="shrink-0 rounded border border-[var(--t3-border)] px-1 text-[9px] tracking-wide text-t3-muted uppercase">
+        <span className="ms-auto shrink-0 rounded-sm bg-t3-accent px-1.5 py-px text-[10px] text-t3-muted">
           {props.item.badge}
         </span>
       )}
@@ -74,11 +80,11 @@ function ComposerMenuRow(props: {
 
 /** Commands carry no icon in T3's menu; a file, a folder and a skill keep theirs. */
 function ItemIcon({ kind }: { kind: ComposerMenuItem["kind"] }) {
-  if (kind === "file") return <FileText size={12} className="shrink-0 text-t3-muted" />;
+  if (kind === "file") return <FileText size={16} className="shrink-0 text-t3-muted" />;
 
-  if (kind === "directory") return <Folder size={12} className="shrink-0 text-t3-muted" />;
+  if (kind === "directory") return <Folder size={16} className="shrink-0 text-t3-muted" />;
 
-  if (kind === "skill") return <Sparkles size={12} className="shrink-0 text-t3-muted" />;
+  if (kind === "skill") return <Sparkles size={16} className="shrink-0 text-t3-muted" />;
 
   return null;
 }

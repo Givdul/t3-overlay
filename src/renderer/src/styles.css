@@ -18,6 +18,35 @@
   --t3-error-foreground: oklch(0.704 0.191 22.216);
   --t3-font-size-prompt: 14px;
   --t3-font-size-code: 13px;
+  /* T3's dark composer surface (apps/web/src/index.css, ComposerSurface.tsx). */
+  --t3-surface-raised: color-mix(in srgb, oklch(0.145 0 0) 97%, white);
+  --t3-composer-outline: color-mix(in srgb, white 5%, transparent);
+  --t3-composer-highlight: rgb(255 255 255 / 3%);
+  --t3-input: rgb(255 255 255 / 11%);
+  --t3-control-radius: 0.5rem;
+  --t3-glass-blur: 16px;
+  --t3-glass-opacity: 80%;
+  --t3-glass-saturation: 1.08;
+  --t3-shadow-composer: 0 14px 32px -18px rgb(0 0 0 / 75%);
+  --t3-shadow-dropdown: 0 16px 40px -18px rgb(0 0 0 / 55%);
+  --t3-inset-highlight: inset 0 1px rgb(255 255 255 / 16%);
+  --t3-inset-pressed: inset 0 1px rgb(0 0 0 / 8%);
+}
+
+/* T3's menu glass (apps/web/src/index.css, `dropdown-glass`), over its raised surface. */
+@utility t3-dropdown-glass {
+  background: color-mix(
+    in srgb,
+    var(--t3-surface-raised) 18%,
+    color-mix(in srgb, var(--t3-surface-raised) var(--t3-glass-opacity), transparent)
+  );
+  -webkit-backdrop-filter: blur(var(--t3-glass-blur)) saturate(var(--t3-glass-saturation));
+  backdrop-filter: blur(var(--t3-glass-blur)) saturate(var(--t3-glass-saturation));
+  border: 1px solid color-mix(in srgb, var(--t3-foreground) 10%, transparent);
+
+  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    background: var(--t3-surface-raised) !important;
+  }
 }
 
 @theme inline {

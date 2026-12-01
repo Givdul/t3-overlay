@@ -22,6 +22,9 @@ const MAX_FRAMES = SAMPLE_RATE * LIMIT_SECONDS;
 const MICROPHONE_DENIED =
   "Microphone access is required for voice input. Allow access in your browser or system settings and try again.";
 
+/** The waveform's window: this many readings, all quiet before the first one. */
+const SILENCE: number[] = Array.from({ length: 16 }, () => 0);
+
 export type VoicePhase = "idle" | "preparing" | "recording" | "transcribing";
 
 interface Options {
@@ -41,8 +44,12 @@ export interface VoiceInput {
   phase: VoicePhase;
   /** Whole seconds recorded so far, for the recording state's timer. */
   seconds: number;
+  /** The microphone's recent loudness readings while recording, 0 to 1 and newest last, for the pill's waveform. */
+  levels: number[];
   /** The mic button: starts a recording, or finishes the one that is running. */
   toggle(): void;
+  /** Drops the recording or the transcription in flight; nothing reaches the composer. */
+  cancel(): void;
 }
 
 /** One recording in progress, and the promise its bytes resolve through once the encoder flushed. */
@@ -52,11 +59,14 @@ interface Capture {
   /** Null when the recorder failed instead of producing a file. */
   finished: Promise<Blob | null>;
   timer: ReturnType<typeof setInterval>;
+  /** Reads the microphone's loudness for the waveform; closed with the recording. */
+  meter: AudioContext;
 }
 
 export function useVoiceInput(options: Options): VoiceInput {
   const [phase, setPhaseState] = useState<VoicePhase>("idle");
   const [seconds, setSeconds] = useState(0);
+  const [levels, setLevels] = useState(SILENCE);
   const current = useRef(options);
   current.current = options;
   const phaseRef = useRef<VoicePhase>("idle");
@@ -76,21 +86,30 @@ export function useVoiceInput(options: Options): VoiceInput {
     current.current.onError(message);
   }
 
-  /** A thread switch or a closed panel drops the recording, whose transcript has nowhere to land. */
+  /** Stops the capture's timer, meter and microphone; its recorder is the caller's. */
+  function release(active: Capture) {
+    clearInterval(active.timer);
+    void active.meter.close();
+
+    for (const track of active.stream.getTracks()) track.stop();
+
+    setLevels(SILENCE);
+  }
+
+  /** A thread switch, a closed panel or the pill's cancel drops the recording, whose transcript has nowhere to land. */
   function cancel() {
     generation.current += 1;
     const active = capture.current;
     capture.current = null;
 
     if (active !== null) {
-      clearInterval(active.timer);
       // The recorder is stopped without its callbacks: nothing is decoded or sent from here.
       active.recorder.onstop = null;
       active.recorder.onerror = null;
 
       if (active.recorder.state !== "inactive") active.recorder.stop();
 
-      for (const track of active.stream.getTracks()) track.stop();
+      release(active);
     }
 
     if (phaseRef.current !== "idle") setPhase("idle");
@@ -144,29 +163,61 @@ export function useVoiceInput(options: Options): VoiceInput {
       return;
     }
 
-    const recorder = new MediaRecorder(stream);
-    const chunks: Blob[] = [];
-    const startedAt = Date.now();
+    let meter: AudioContext | null = null;
+    let timer: ReturnType<typeof setInterval> | null = null;
 
-    const timer = setInterval(() => {
-      const elapsed = Math.floor((Date.now() - startedAt) / 1000);
-      setSeconds(elapsed);
+    try {
+      const recorder = new MediaRecorder(stream);
+      const chunks: Blob[] = [];
+      const startedAt = Date.now();
 
-      if (elapsed >= LIMIT_SECONDS) void finish();
-    }, 250);
+      // The waveform reads the same stream: the loudness of each short window, scaled so speech fills it.
+      meter = new AudioContext();
+      const analyser = meter.createAnalyser();
+      analyser.fftSize = 512;
+      meter.createMediaStreamSource(stream).connect(analyser);
+      const samples = new Float32Array(analyser.fftSize);
+      let ticks = 0;
 
-    recorder.ondataavailable = (event) => {
-      if (event.data.size > 0) chunks.push(event.data);
-    };
+      timer = setInterval(() => {
+        analyser.getFloatTimeDomainData(samples);
+        let sum = 0;
 
-    const finished = new Promise<Blob | null>((resolve) => {
-      recorder.onstop = () => resolve(new Blob(chunks, { type: recorder.mimeType }));
-      recorder.onerror = () => resolve(null);
-    });
+        for (const sample of samples) sum += sample * sample;
 
-    capture.current = { recorder, stream, finished, timer };
-    recorder.start();
-    setPhase("recording");
+        const level = Math.min(1, Math.sqrt(sum / samples.length) * 6);
+        setLevels((previous) => [...previous.slice(1), level]);
+        ticks += 1;
+
+        if (ticks % 5 !== 0) return;
+
+        const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+        setSeconds(elapsed);
+
+        if (elapsed >= LIMIT_SECONDS) void finish();
+      }, 50);
+
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunks.push(event.data);
+      };
+
+      const finished = new Promise<Blob | null>((resolve) => {
+        recorder.onstop = () => resolve(new Blob(chunks, { type: recorder.mimeType }));
+        recorder.onerror = () => resolve(null);
+      });
+
+      capture.current = { recorder, stream, finished, timer, meter };
+      recorder.start();
+      setPhase("recording");
+    } catch {
+      capture.current = null;
+
+      if (timer !== null) clearInterval(timer);
+      void meter?.close();
+
+      for (const track of stream.getTracks()) track.stop();
+      fail("Could not start voice recording.");
+    }
   }
 
   async function finish() {
@@ -176,16 +227,16 @@ export function useVoiceInput(options: Options): VoiceInput {
 
     const started = generation.current;
     capture.current = null;
-    clearInterval(active.timer);
     setPhase("transcribing");
+
+    // The recorder flushes its last chunk before the microphone is released.
+    if (active.recorder.state !== "inactive") active.recorder.stop();
+
+    release(active);
 
     let pcm: ArrayBuffer;
 
     try {
-      active.recorder.stop();
-
-      for (const track of active.stream.getTracks()) track.stop();
-
       const blob = await active.finished;
 
       if (blob === null) throw new Error("Could not finish voice recording.");
@@ -237,7 +288,7 @@ export function useVoiceInput(options: Options): VoiceInput {
   // The refs make this cleanup safe from an older render: it only reads what is still live.
   useEffect(() => cancel, [options.threadKey]);
 
-  return { phase, seconds, toggle };
+  return { phase, seconds, levels, toggle, cancel };
 }
 
 /**
