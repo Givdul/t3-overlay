@@ -21,12 +21,13 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { PanelAttachment, PanelItem, PanelQueuedMessage, PanelView } from "../../../shared/panel";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import type { PanelAttachment, PanelItem, PanelQueuedMessage, PanelRow, PanelView } from "../../../shared/panel";
 import { formatAttachmentSize } from "../../../shared/attachments";
 import { Markdown } from "../markdown";
-import { forceStopNotice, queuedRunEditBlockedReason, type PendingRequests, type RunStop } from "./model";
+import { activeRun, forceStopNotice, queuedRunEditBlockedReason, type PendingRequests, type RunStop } from "./model";
 import { ApprovalCard, QuestionCard } from "./Requests";
+import { failed, timelineEntries, type GroupAction, type TimelineEntry } from "./timelineRows";
 import { useAttachmentUrl } from "./useAttachmentUrl";
 import { useCommandOutput } from "./useCommandOutput";
 import { useElapsed } from "./useElapsed";
@@ -78,23 +79,30 @@ export function Timeline(props: TimelineProps) {
   // T3 offers its Implement follow-up on the latest plan that is still active (apps/web/src/
   // components/ChatView.logic.ts, hasActionableProposedPlan); implementing it completes the plan.
   const latestPlan = view.planImplementation ? latestImplementablePlan(view) : null;
+  const entries = timelineEntries(
+    view.rows,
+    view.runs,
+    activeRun(view)?.id ?? null,
+    pending.approvals.length + pending.questions.length > 0,
+  );
+
+  const drawRow = (row: PanelRow) => (
+    <TimelineRow
+      item={row.item}
+      pending={pending}
+      connection={props.connection}
+      commandOutputStreaming={view.commandOutputStreaming}
+      imagePreviews={view.imagePreviews}
+      implementPlanId={latestPlan?.sourceItemId === row.sourceItemId ? latestPlan.planId : null}
+      onLink={onLink}
+      onOpenInT3={onOpenInT3}
+      onImageOpen={props.onImageOpen}
+    />
+  );
 
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      {view.rows.map((row) => (
-        <TimelineRow
-          key={row.sourceItemId}
-          item={row.item}
-          pending={pending}
-          connection={props.connection}
-          commandOutputStreaming={view.commandOutputStreaming}
-          imagePreviews={view.imagePreviews}
-          implementPlanId={latestPlan?.sourceItemId === row.sourceItemId ? latestPlan.planId : null}
-          onLink={onLink}
-          onOpenInT3={onOpenInT3}
-          onImageOpen={props.onImageOpen}
-        />
-      ))}
+      <Entries entries={entries} drawRow={drawRow} />
       {view.queued.map((message) => (
         <QueuedMessageRow
           key={message.id}
@@ -338,6 +346,190 @@ function TimelineRow({
     default:
       // A nightly's new item type: T3 would draw it, the panel skips it rather than guessing.
       return null;
+  }
+}
+
+// ---------------------------------------------------------------- folds and groups
+
+type DrawRow = (row: PanelRow) => ReactNode;
+
+function Entries({ entries, drawRow }: { entries: readonly TimelineEntry[]; drawRow: DrawRow }) {
+  return entries.map((entry) => <Entry key={entry.key} entry={entry} drawRow={drawRow} />);
+}
+
+function Entry({ entry, drawRow }: { entry: TimelineEntry; drawRow: DrawRow }) {
+  switch (entry.kind) {
+    case "row":
+      return drawRow(entry.row);
+    case "group":
+      return <WorkGroupRow entry={entry} drawRow={drawRow} />;
+    case "live":
+      return <LiveWorkRow rows={entry.rows} drawRow={drawRow} />;
+    case "fold":
+      return <TurnFoldRow entry={entry} drawRow={drawRow} />;
+    case "working":
+      return <WorkingRow startedAt={entry.startedAt} />;
+    case "thinking":
+      return <ActivityLine icon={<CircleDashed size={13} />} label="Thinking" />;
+  }
+}
+
+/**
+ * A settled turn's work behind T3's "Worked for …" divider (MessagesTimeline.tsx, TurnFoldTimelineRow).
+ * The reply and anything still waiting on the user stay below it while it is shut.
+ */
+function TurnFoldRow({ entry, drawRow }: { entry: Extract<TimelineEntry, { kind: "fold" }>; drawRow: DrawRow }) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <>
+      <div className="border-b border-[color-mix(in_srgb,var(--t3-border)_60%,transparent)] pt-1 pb-2">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+          className="flex items-center gap-1 rounded-md px-1 text-[12px] text-t3-muted tabular-nums transition-colors select-none hover:text-t3-fg"
+        >
+          <span>{entry.label}</span>
+          <ChevronRight size={12} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
+        </button>
+      </div>
+      <Entries entries={open ? entry.expanded : entry.collapsed} drawRow={drawRow} />
+    </>
+  );
+}
+
+/** Consecutive work under one summary line, opening into its steps (TimelineWorkGroupRows.tsx). */
+function WorkGroupRow({ entry, drawRow }: { entry: Extract<TimelineEntry, { kind: "group" }>; drawRow: DrawRow }) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className="min-w-0">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-label={entry.failed ? `${entry.summary}, tool call failed` : entry.summary}
+        onClick={() => setOpen((value) => !value)}
+        className="flex w-full min-w-0 items-center gap-1.5 rounded-md py-0.5 text-left text-[12px] text-t3-muted transition-colors hover:text-t3-fg"
+      >
+        <span className="flex size-3.5 shrink-0 items-center justify-center">{groupIcon(entry.action)}</span>
+        <span className="min-w-0 flex-1 truncate">{entry.summary}</span>
+        {entry.failed && <CircleAlert size={12} className="shrink-0 text-[var(--t3-error-foreground)]" />}
+        <ChevronRight size={12} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
+      </button>
+      {open && <Steps rows={entry.rows} drawRow={drawRow} />}
+    </div>
+  );
+}
+
+/**
+ * The running turn's newest work as one line, T3's live activity row: the latest step, under the
+ * latest thought while that step is a tool call. It opens into every step since the last message.
+ */
+function LiveWorkRow({ rows, drawRow }: { rows: readonly PanelRow[]; drawRow: DrawRow }) {
+  const [open, setOpen] = useState(false);
+  const latest = rows.at(-1)!.item;
+  const thought = rows.findLast((row) => row.item.type === "reasoning")?.item;
+  const running = IN_PROGRESS_STATUSES.has(latest.status ?? "");
+  const { icon, label } = stepLine(latest);
+
+  return (
+    <div className="min-w-0">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="flex w-full min-w-0 flex-col items-start gap-0.5 rounded-md py-0.5 text-left text-[12px] text-t3-muted transition-colors hover:text-t3-fg"
+      >
+        {thought !== undefined && thought !== latest && !open && (
+          <span className="flex w-full min-w-0 items-start gap-1.5">
+            <span className="flex size-3.5 shrink-0 items-center justify-center pt-0.5">
+              <CircleDashed size={13} />
+            </span>
+            <span className="line-clamp-3 min-w-0 flex-1 whitespace-pre-wrap">{(thought.text ?? "").trim()}</span>
+          </span>
+        )}
+        <span className="flex w-full min-w-0 items-center gap-1.5">
+          <span className="flex size-3.5 shrink-0 items-center justify-center">{icon}</span>
+          <span className="min-w-0 flex-1 truncate">{label}</span>
+          {running ? (
+            <LoaderCircle size={12} className="shrink-0 animate-spin" />
+          ) : (
+            failed(latest) && <CircleAlert size={12} className="shrink-0 text-[var(--t3-error-foreground)]" />
+          )}
+          <ChevronRight size={12} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
+        </span>
+      </button>
+      {open && <Steps rows={rows} drawRow={drawRow} />}
+    </div>
+  );
+}
+
+/** An open group's steps, each its own expandable row, in a box that scrolls past T3's 18rem. */
+function Steps({ rows, drawRow }: { rows: readonly PanelRow[]; drawRow: DrawRow }) {
+  return (
+    <div className="mt-1 flex max-h-72 min-w-0 flex-col gap-1 overflow-y-auto">
+      {rows.map((row) => (
+        <Fragment key={row.sourceItemId}>{drawRow(row)}</Fragment>
+      ))}
+    </div>
+  );
+}
+
+/** T3's "Working for 12s" under the prompt of the turn that is running. */
+function WorkingRow({ startedAt }: { startedAt: string | null }) {
+  const elapsed = useElapsed(startedAt);
+
+  return (
+    <div className="border-b border-[color-mix(in_srgb,var(--t3-border)_60%,transparent)] pt-1 pb-2">
+      <p className="px-1 text-[12px] text-t3-muted tabular-nums">{elapsed === null ? "Working..." : `Working for ${elapsed}`}</p>
+    </div>
+  );
+}
+
+function ActivityLine({ icon, label }: { icon: ReactNode; label: string }) {
+  return (
+    <p className="flex min-w-0 items-center gap-1.5 py-0.5 text-[12px] text-t3-muted">
+      <span className="flex size-3.5 shrink-0 items-center justify-center">{icon}</span>
+      <span className="min-w-0 truncate">{label}</span>
+    </p>
+  );
+}
+
+function groupIcon(action: GroupAction): ReactNode {
+  switch (action) {
+    case "command":
+      return <Terminal size={13} />;
+    case "edit":
+      return <FilePenLine size={13} />;
+    case "read":
+      return <FileText size={13} />;
+    case "code-search":
+      return <Search size={13} />;
+    case "search":
+      return <Globe size={13} />;
+    case "reasoning":
+      return <CircleDashed size={13} />;
+    default:
+      return <Wrench size={13} />;
+  }
+}
+
+/** One step's line as its own row draws it, for the live row's single line. */
+function stepLine(item: PanelItem): { icon: ReactNode; label: string } {
+  switch (item.type) {
+    case "reasoning":
+      return { icon: <CircleDashed size={13} />, label: firstLine((item.text ?? "").trim()) };
+    case "command_execution":
+      return { icon: <Terminal size={13} />, label: `Ran ${firstLine(item.input ?? "")}` };
+    case "file_change":
+      return { icon: <FilePenLine size={13} />, label: `Edited ${item.fileName ?? ""}` };
+    case "file_search":
+      return { icon: <Search size={13} />, label: `Searched files ${item.pattern ?? ""}` };
+    case "web_search":
+      return { icon: <Globe size={13} />, label: "Searched the web" };
+    default:
+      return { icon: <Wrench size={13} />, label: `Called ${item.toolName ?? ""}` };
   }
 }
 

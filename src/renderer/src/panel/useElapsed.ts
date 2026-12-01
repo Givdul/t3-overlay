@@ -25,7 +25,7 @@ export function useElapsed(at: string | null): string | null {
   return formatDuration(Math.max(1_000, now - since));
 }
 
-function formatDuration(durationMs: number): string {
+export function formatDuration(durationMs: number): string {
   if (!Number.isFinite(durationMs) || durationMs < 0) return "0ms";
 
   if (durationMs < 1_000) return `${Math.max(1, Math.round(durationMs))}ms`;

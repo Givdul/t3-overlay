@@ -210,6 +210,9 @@ export interface PanelCommandOutput {
 export interface PanelRun {
   id: string;
   status: string;
+  /** When the provider started and finished the run; a turn fold times its work from these. */
+  startedAt: string | null;
+  completedAt: string | null;
 }
 
 /** One plan a thread has proposed (packages/contracts/src/orchestrationV2.ts, OrchestrationV2PlanArtifact). */
@@ -429,6 +432,8 @@ export interface PanelEventPayload {
   kind?: string;
   runId?: string | null;
   rootNodeId?: string;
+  startedAt?: string | null;
+  completedAt?: string | null;
   responseCapability?: { type?: string };
   title?: string;
   modelSelection?: PanelModelSelection;
