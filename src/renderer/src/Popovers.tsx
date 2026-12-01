@@ -21,7 +21,7 @@ function Surface({ side, className, style, children }: { side: OverlayState["sid
   return (
     <div
       ref={ref}
-      className={`overflow-hidden rounded-xl border border-t3-border bg-t3-popover shadow-xl shadow-black/40 transition-[opacity,scale] duration-200 ease-out starting:opacity-0 motion-safe:starting:scale-96 ${side === "left" ? "origin-top-left" : "origin-top-right"} ${className}`}
+      className={`overflow-hidden rounded-lg t3-dropdown-glass shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)] transition-[opacity,scale] duration-200 ease-out starting:opacity-0 motion-safe:starting:scale-98 ${side === "left" ? "origin-top-left" : "origin-top-right"} ${className}`}
       style={style}
     >
       {children}
@@ -32,20 +32,23 @@ function Surface({ side, className, style, children }: { side: OverlayState["sid
 export function WorkingPopover({ state, style }: { state: OverlayState; style: CSSProperties }) {
   return (
     <Surface side={state.side} className="flex flex-col" style={style}>
-      <div className="px-3 pt-2.5 pb-1 text-[11px] font-medium text-t3-muted">Working</div>
+      <div className="flex items-center justify-between px-3 pt-2.5 pb-1 text-xs font-medium text-t3-muted">
+        Working
+        <span className="tabular-nums">{state.working.length}</span>
+      </div>
       <div className="flex min-h-0 flex-col overflow-y-auto p-1">
         {state.working.map((thread) => (
           <button
             key={`${thread.environmentId}:${thread.threadId}`}
             type="button"
-            className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-t3-accent"
+            className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-xs text-t3-fg/90 transition-colors hover:bg-t3-accent hover:text-t3-fg"
             onClick={() => window.overlay.open(thread)}
           >
             <span className="flex size-5 shrink-0 items-center justify-center">
               <ProjectGlyph icon={thread.icon} size={16} />
             </span>
             <span className="min-w-0">
-              <span className="block truncate text-[13px] text-t3-fg">{thread.title}</span>
+              <span className="block truncate">{thread.title}</span>
               <span className="block truncate text-[11px] text-t3-muted">
                 {[thread.projectName, thread.environmentLabel].filter(Boolean).join(" · ")}
               </span>

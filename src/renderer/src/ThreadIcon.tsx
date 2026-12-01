@@ -59,10 +59,10 @@ const ExclamationPoint = createLucideIcon("exclamation-point", [
 
 /** The states that ask for the user. Each badge draws in its `color` through currentColor. */
 const ATTENTION_BADGES = {
-  approval: { color: "text-amber-300", title: "Pending approval", Icon: ExclamationPoint },
+  approval: { color: "text-[var(--t3-warning-foreground)]", title: "Pending approval", Icon: ExclamationPoint },
   input: { color: "text-indigo-300", title: "Awaiting input", Icon: QuestionMark },
-  completed: { color: "text-emerald-400", title: undefined, Icon: Check },
-  failed: { color: "text-red-400", title: undefined, Icon: X },
+  completed: { color: "text-[var(--t3-success-foreground)]", title: undefined, Icon: Check },
+  failed: { color: "text-[var(--t3-error-foreground)]", title: undefined, Icon: X },
 } as const;
 
 /**
@@ -77,7 +77,7 @@ export function StateBadge({ state, unread }: { state: SidebarThread["state"]; u
   if (state === "working") {
     return (
       <span className={`${ring} bg-t3-sidebar`}>
-        <CircleDashed size={12} className="text-t3-info" />
+        <CircleDashed size={12} className="text-[var(--t3-info-foreground)]" />
       </span>
     );
   }
