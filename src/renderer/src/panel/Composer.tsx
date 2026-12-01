@@ -575,7 +575,7 @@ export function Composer(props: ComposerProps) {
             </div>
           )}
           <div className="flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-2">
-            <div className={`relative flex min-w-0 flex-1 items-center justify-end gap-0.5 ${dictating ? "hidden" : ""}`}>
+            <div className={`flex min-w-0 flex-1 items-center justify-end gap-0.5 ${dictating ? "hidden" : ""}`}>
               {props.modelSelection !== null && (
                 <ModelPicker
                   key={props.threadKey}

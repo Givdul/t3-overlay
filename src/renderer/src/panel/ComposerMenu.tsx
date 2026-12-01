@@ -17,7 +17,7 @@ export function ComposerMenu({ menu, onPick }: ComposerMenuProps) {
         role="listbox"
         aria-label={menu.kind === "slash" ? "Commands" : menu.kind === "skill" ? "Skills" : "Files and folders"}
         data-composer-menu-list
-        className="panel-scroll max-h-72 overflow-y-auto p-1"
+        className="panel-scroll max-h-[min(18rem,40vh)] overflow-y-auto p-1"
       >
         {menu.items.length === 0 ? (
           <p className="px-5 pt-3.5 pb-7 text-xs text-t3-muted">{menu.emptyText}</p>
