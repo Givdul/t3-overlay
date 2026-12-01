@@ -102,8 +102,7 @@ export async function voiceStatus(server: T3Server, token: string): Promise<Pane
 
     if (!response.ok) return { ok: false, error: NOT_AVAILABLE };
 
-    // SAFETY: `/api/voice/status` answers with EnvironmentSpeechStatus; this client reads its fields loosely.
-    const status = (await response.json()) as WireSpeechStatus;
+    const status: WireSpeechStatus = await response.json();
 
     // The route answers either "supported: false" with its reason, or a model's state.
     if (status.supported !== true) return { ok: false, error: status.reason?.trim() || NOT_AVAILABLE };
@@ -148,8 +147,7 @@ export async function transcribePcm(server: T3Server, token: string, pcm: ArrayB
       return { ok: false, error: reasonMessage(error.reason) };
     }
 
-    // SAFETY: a 2xx from `/api/voice/transcribe` is EnvironmentSpeechTranscriptionResult.
-    const transcription = (await response.json()) as WireTranscription;
+    const transcription: WireTranscription = await response.json();
 
     return { ok: true, text: transcription.text ?? "" };
   } catch (error) {

@@ -54,15 +54,14 @@ export async function readServer(): Promise<T3Server | null> {
 
     if (!response.ok) return null;
 
-    // SAFETY: T3's environment descriptor always names its environmentId (packages/contracts/src/environment.ts).
-    const descriptor = (await response.json()) as {
+    const descriptor: {
       environmentId: string;
       capabilities?: AttachmentCapabilities & {
         voiceTranscription?: boolean;
         threadForceStop?: boolean;
         commandOutputStreaming?: boolean;
       };
-    };
+    } = await response.json();
 
     const attachmentUploads = readAttachmentUploads(descriptor.capabilities);
 

@@ -45,7 +45,8 @@ import type {
 import type { ThreadRef } from "../shared/types";
 import { attachmentLimit, attachmentTooLargeMessage, isImageAttachment } from "../shared/attachments";
 import { createBackoff, STABLE_AFTER_MS } from "./backoff";
-import { AuthExpiredError, commandFrame, connect, type T3Rpc, type ThreadCommand, type WirePayload } from "./rpc";
+import type { LocalConnection, LocalReply } from "./local";
+import { AuthExpiredError, commandFrame, type T3Rpc, type ThreadCommand, type WirePayload } from "./rpc";
 import type { T3Server } from "./t3";
 import { transcribePcm, voiceStatus } from "./voice";
 
@@ -395,6 +396,10 @@ export interface WireServerConfig {
   /** Present when an administrator's policy manages this environment. */
   managedPolicy?: WireManagedPolicy | null;
   scratchWorkspaceRoot?: string;
+  /** `orchestration.subscribeShell` can leave out settled threads past the newest few. */
+  shellOlderSettled?: boolean;
+  /** `orchestration.subscribeShell` groups threads by family, and can leave out idle subagents. */
+  shellThreadFamilies?: boolean;
 }
 
 /** `orchestration.forceStopThread`'s answer (packages/contracts/src/orchestrationV2.ts, OrchestrationV2ForceStopThreadResult). */
@@ -404,7 +409,7 @@ interface WireForceStopResult {
 }
 
 /** The reply shapes this connection asks for: a projection, a turn item, an upload slot, an asset URL, the provider catalog, a file search and a force stop. */
-type WireReply =
+export type WireReply =
   | WireProjection
   | WireTurnItemReply
   | WireUploadReply
@@ -415,6 +420,9 @@ type WireReply =
 
 export interface PanelOptions {
   server: T3Server;
+  /** This PC's shared socket: the thread stream, the draft's reads and every command ride it. */
+  local: LocalConnection;
+  /** The session the voice routes take; they are plain HTTP, not the socket. */
   token: string;
   /** This PC's environment id; a thread from anywhere else is main/remote.ts's to read. */
   environmentId: string;
@@ -466,7 +474,7 @@ export function startPanel(options: PanelOptions): Panel {
   let server = options.server;
   /** Set by a dropped socket's resubscribe: only then is the descriptor re-read, never on a thread switch. */
   let refreshOnReconnect = false;
-  let rpc: T3Rpc<WireReply> | null = null;
+  let rpc: T3Rpc<LocalReply> | null = null;
   let stopStream: (() => void) | null = null;
   /** The last sequence main forwarded: a resubscribe resumes after it. */
   let lastSequence = 0;
@@ -503,7 +511,7 @@ export function startPanel(options: PanelOptions): Panel {
     stopStream?.();
     stopStream = null;
     stopCommandOutputs();
-    rpc?.close();
+    // The socket is shared: only this thread's streams end, never the socket itself.
     rpc = null;
     connectedAt = null;
 
@@ -613,10 +621,10 @@ export function startPanel(options: PanelOptions): Panel {
 
     if (current !== generation) return;
 
-    let connection: T3Rpc<WireReply>;
+    let connection: T3Rpc<LocalReply>;
 
     try {
-      connection = await connect<WireReply>(server, options.token);
+      connection = await options.local.rpc();
     } catch (error) {
       if (current !== generation) return;
 
@@ -634,11 +642,7 @@ export function startPanel(options: PanelOptions): Panel {
       return;
     }
 
-    if (current !== generation) {
-      connection.close();
-
-      return;
-    }
+    if (current !== generation) return;
 
     rpc = connection;
     connectedAt = Date.now();
@@ -652,8 +656,8 @@ export function startPanel(options: PanelOptions): Panel {
       },
       onClose: (reason) => {
         if (current !== generation) return;
-        connection.close();
         stopStream = null;
+        stopCommandOutputs();
         rpc = null;
         console.warn("[panel] thread stream closed:", reason);
         reconnect(threadId);
@@ -750,28 +754,20 @@ export function startPanel(options: PanelOptions): Panel {
   }
 
   /**
-   * Runs `use` on the open thread's socket, or on a short-lived one when no thread is open: the draft
-   * composer uploads its files and reads the model list before there is a thread to read them from.
+   * Runs `use` on the shared socket, which serves the draft composer too: it uploads its files and reads
+   * the model list before there is a thread to read them from.
    */
-  async function withRpc<T>(use: (connection: T3Rpc<WireReply>) => Promise<T>): Promise<T> {
-    if (rpc !== null) return use(rpc);
-
-    const connection = await connect<WireReply>(server, options.token);
-
-    try {
-      return await use(connection);
-    } finally {
-      connection.close();
-    }
+  async function withRpc<T>(use: (connection: T3Rpc<LocalReply>) => Promise<T>): Promise<T> {
+    return use(await options.local.rpc());
   }
 
   /**
-   * `server.getConfig` read once: the providers a thread can switch to, the commands and skills each
+   * T3's config as the shared socket last heard it: the providers a thread can switch to, the commands and skills each
    * offers, the options each model declares, and the policy that caps its threads' permission modes.
    */
   async function readCatalog(projectId: string | undefined): Promise<PanelModelsReply> {
     const cwd = projectId === undefined ? null : options.projectRoot(projectId);
-    const config = await withRpc((connection) => connection.request<WireServerConfig>("server.getConfig", {}));
+    const config = await options.local.config();
 
     return { ok: true, providers: trimModels(config, cwd), policy: trimPolicy(config) };
   }

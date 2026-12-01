@@ -37,7 +37,8 @@ import { startPanel, type Panel } from "./panel";
 import { startRemote, type Remote } from "./remote";
 import { createTray, refreshTray } from "./tray";
 import { launchT3 } from "./launch";
-import { AuthExpiredError, dispatchCommand } from "./rpc";
+import { openLocal, type LocalConnection } from "./local";
+import { AuthExpiredError, type ThreadCommand } from "./rpc";
 import { snoozeChoices } from "./snooze";
 
 const persisted = loadPersisted();
@@ -256,6 +257,9 @@ let connectedAt: number | null = null;
 /** The server and token the live panel belongs to: another connection needs a new panel. */
 let panelSession: { origin: string; token: string } | null = null;
 
+/** This PC's shared socket, made with the panel's session: the feed, the panel, the draft and the menus use it. */
+let local: LocalConnection | null = null;
+
 async function connect() {
   const server = await readServer();
   localServer = server;
@@ -308,9 +312,10 @@ function stopRemote() {
 
 function startFeed(server: T3Server, token: string) {
   stopFeed();
+  const connection = startPanelSession(server, token);
   feed = startThreadFeed({
     server,
-    token,
+    local: connection,
     onThreads: setLocalThreads,
     onProjects: (next) => {
       if (JSON.stringify(next) === JSON.stringify(projects)) return;
@@ -319,8 +324,8 @@ function startFeed(server: T3Server, token: string) {
     },
     onAuthExpired: () => refreshSession(server),
     onLost: () => {
-      // T3 dropped the shell's socket. The panel has its own socket and resumes on its own; the remote
-      // poll restarts with the shell's reconnection, since it reads through this PC's server.
+      // T3 dropped the shell's stream. The panel's stream resumes on its own ladder over the same shared
+      // socket; the remote poll restarts with the shell's reconnection, since it reads through this PC's server.
       stopFeed();
       stopRemote();
       update({ t3: "offline", threads: [], working: [], machines: [] });
@@ -328,14 +333,23 @@ function startFeed(server: T3Server, token: string) {
     },
   });
 
-  // A reconnect of the same server with the same token leaves the panel's stream, and the sequence it
-  // resumes after, alone; a new server or a fresh token needs a new one.
-  if (panel !== null && panelSession?.origin === server.origin && panelSession.token === token) return;
+}
+
+/**
+ * The shared socket and the panel on it. A reconnect of the same server with the same token leaves both,
+ * and the sequence the panel's stream resumes after, alone; a new server or a fresh token needs new ones.
+ */
+function startPanelSession(server: T3Server, token: string): LocalConnection {
+  if (panel !== null && local !== null && panelSession?.origin === server.origin && panelSession.token === token) return local;
 
   panel?.stop();
+  local?.close();
+  const connection = openLocal(server, token);
+  local = connection;
   panelSession = { origin: server.origin, token };
   panel = startPanel({
     server,
+    local: connection,
     token,
     environmentId: server.environmentId,
     // The composer's `@` menu searches a project's own checkout, which the shell lists by project id.
@@ -360,6 +374,8 @@ function startFeed(server: T3Server, token: string) {
     onAuthExpired: () => refreshSession(server),
   });
   panel.setTarget(threadTarget(state.panel));
+
+  return connection;
 }
 
 /** The other machines, read through this PC's MCP endpoint with the session made for it. */
@@ -746,19 +762,16 @@ onHost("overlay:popover", (_event, popover: Popover | null) => {
   update({ popover });
 });
 
-async function snooze(server: T3Server, thread: ThreadRef, until: Date) {
-  try {
-    await dispatchCommand(server, await ensureSession(server), { type: "thread.snooze", threadId: thread.threadId, snoozedUntil: until.toISOString() });
-  } catch (error) {
-    console.error("[t3] snooze failed", error);
-  }
-}
+/** Settle or snooze a thread on this PC, on the shared socket. */
+async function organizeLocal(command: Extract<ThreadCommand, { type: "thread.settle" | "thread.snooze" }>) {
+  if (local === null) return;
 
-async function settle(server: T3Server, thread: ThreadRef) {
   try {
-    await dispatchCommand(server, await ensureSession(server), { type: "thread.settle", threadId: thread.threadId });
+    await local.dispatch(command);
   } catch (error) {
-    console.error("[t3] settle failed", error);
+    if (error instanceof AuthExpiredError && localServer !== null) refreshSession(localServer);
+
+    console.error(`[t3] ${command.type} failed`, error);
   }
 }
 
@@ -790,7 +803,7 @@ onHost("overlay:thread-menu", (_event, thread: ThreadRef) => {
       label: "Settle",
       enabled: canAct,
       click: () => {
-        if (onThisPc && server !== null) void settle(server, thread);
+        if (onThisPc) void organizeLocal({ type: "thread.settle", threadId: thread.threadId });
         else void organizeRemote(thread, "settle");
       },
     },
@@ -801,7 +814,7 @@ onHost("overlay:thread-menu", (_event, thread: ThreadRef) => {
       submenu: snoozeChoices(new Date()).map((choice) => ({
         label: choice.label,
         click: () => {
-          if (onThisPc && server !== null) void snooze(server, thread, choice.until);
+          if (onThisPc) void organizeLocal({ type: "thread.snooze", threadId: thread.threadId, snoozedUntil: choice.until.toISOString() });
           else void organizeRemote(thread, "snooze", choice.until);
         },
       })),
@@ -860,21 +873,19 @@ onHost("overlay:settings", (_event, patch: Partial<OverlaySettings>) => {
 async function draftCommand(command: PanelDraftCommand): Promise<PanelDraftReply | PanelCreateReply> {
   const server = state.t3 === "connected" ? localServer : null;
 
-  if (server === null) return { ok: false, error: "T3 is not connected" };
+  if (server === null || local === null) return { ok: false, error: "T3 is not connected" };
 
   try {
-    const token = await ensureSession(server);
-
     if (command.type === "draft") {
       // The draft starts a thread on this PC, so another machine's newest project is not its default.
       const newest = [...state.threads, ...state.working]
         .filter((thread) => thread.environmentId === server.environmentId)
         .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0];
 
-      return await readDraft(server, token, { projects, defaultProjectId: newest?.projectId ?? null });
+      return await readDraft(local, server, { projects, defaultProjectId: newest?.projectId ?? null });
     }
 
-    const reply = await createThread(server, token, command);
+    const reply = await createThread(local, command);
 
     // The panel switches to the thread it just made; the shell feed adds it to the sidebar.
     if (reply.ok) openPanel({ environmentId: server.environmentId, threadId: reply.threadId });
