@@ -96,6 +96,8 @@ export interface PanelProviderSkill {
 export interface PanelModelProvider {
   instanceId: string;
   displayName: string;
+  /** The provider's driver kind ("codex", "claudeAgent", …), which picks its brand mark. */
+  driver?: string;
   /** T3 draws a plan toggle for this provider's threads (server.ts, showInteractionModeToggle). */
   showInteractionModeToggle: boolean;
   /** The permission modes this provider supports; empty means every one of T3's. */

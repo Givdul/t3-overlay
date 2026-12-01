@@ -1,4 +1,4 @@
-import { Check, ChevronUp, Lock, LoaderCircle, PenLine, ShieldCheck, ShieldOff } from "lucide-react";
+import { Lock, LoaderCircle, PenLine, ShieldCheck, ShieldOff } from "lucide-react";
 import { useState } from "react";
 import type { PanelManagedPolicy } from "../../../shared/panel";
 import { usePopoverDismiss } from "./usePopoverDismiss";
@@ -54,12 +54,15 @@ export function RuntimeModePicker({ current, supported, policy, onPick }: Runtim
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The mode under the pointer or focus, whose name and description the menu previews. */
+  const [preview, setPreview] = useState<string | null>(null);
   const anchor = usePopoverDismiss(open, () => setOpen(false));
 
   const { modes, mode } = compatibleRuntimeModes(current, supported);
   const choices = RUNTIME_MODES.filter((option) => modes.includes(option.mode));
   const shown = RUNTIME_MODES.find((option) => option.mode === mode) ?? RUNTIME_MODES[0];
   const Icon = shown.icon;
+  const previewed = choices.find((option) => option.mode === preview) ?? shown;
   // A thread already above a policy's ceiling is refused; the menu offers the broadest mode left.
   const ceiling = policy === null ? undefined : policyDenial(policy, mode);
   const fallback = ceiling === undefined ? undefined : [...modes].reverse().find((candidate) => policyDenial(policy, candidate) === undefined);
@@ -96,82 +99,96 @@ export function RuntimeModePicker({ current, supported, policy, onPick }: Runtim
   }
 
   return (
-    <div ref={anchor} className="relative flex min-w-0">
+    <div ref={anchor} className="relative flex min-w-0 shrink-0">
       <button
         type="button"
         title={`Permissions: ${shown.label}`}
         aria-label={`Permissions: ${shown.label}`}
         aria-haspopup="menu"
         aria-expanded={open}
+        data-open={open}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => {
           setError(null);
+          setPreview(null);
           setOpen((value) => !value);
         }}
-        className="flex h-6 min-w-0 items-center gap-1 rounded-full px-1.5 text-[11px] text-t3-muted transition-colors hover:bg-t3-accent hover:text-t3-fg"
+        className="flex h-6 min-w-0 items-center gap-1 rounded-[var(--t3-control-radius)] px-1.5 text-xs font-normal whitespace-nowrap text-t3-muted outline-none hover:bg-t3-accent hover:text-t3-fg data-[open=true]:bg-t3-accent data-[open=true]:text-t3-fg"
       >
         <Icon size={12} className="shrink-0" />
         <span className="min-w-0 truncate">{shown.label}</span>
-        <ChevronUp size={10} className="shrink-0" />
       </button>
 
       {open && (
         <div
           role="menu"
           aria-label="Permissions"
-          className="absolute bottom-full right-0 z-20 mb-1 w-[248px] overflow-hidden rounded-xl border border-[var(--t3-border)] bg-[var(--t3-popover)] shadow-xl shadow-black/40"
+          className="t3-dropdown-glass absolute right-0 bottom-full z-30 mb-1.5 grid w-72 max-w-[calc(100vw-2rem)] gap-1.5 rounded-lg px-2 py-1.5 shadow-[var(--t3-shadow-dropdown)]"
         >
-          <div className="p-1">
-            <p className="px-2 pt-1.5 pb-1 text-[10px] font-medium tracking-wide text-t3-muted uppercase">Permissions</p>
+          <p className="text-xs font-medium text-t3-muted">Permissions</p>
+          <div
+            role="radiogroup"
+            aria-label="Permissions"
+            className="flex rounded-lg bg-[color-mix(in_srgb,var(--t3-input)_40%,transparent)] p-0.5"
+            // The row reads horizontally, so Left and Right move between enabled modes.
+            onKeyDown={(event) => {
+              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+              const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]:not(:disabled)'));
+              const next = items[items.findIndex((item) => item === document.activeElement) + (event.key === "ArrowRight" ? 1 : -1)];
+
+              if (next === undefined) return;
+              event.preventDefault();
+              next.focus();
+            }}
+          >
             {choices.map((option) => {
-              const denial = policyDenial(policy, option.mode);
               const OptionIcon = option.icon;
+              const denial = policyDenial(policy, option.mode);
 
               return (
                 <button
                   key={option.mode}
                   type="button"
-                  role="menuitemradio"
+                  role="radio"
                   aria-checked={option.mode === mode}
+                  aria-label={option.label}
+                  title={denial ?? option.description}
+                  data-checked={option.mode === mode}
                   disabled={denial !== undefined || saving !== null}
                   onMouseDown={(event) => event.preventDefault()}
+                  onPointerEnter={() => setPreview(option.mode)}
+                  onPointerLeave={() => setPreview(null)}
+                  onFocus={() => setPreview(option.mode)}
+                  onBlur={() => setPreview(null)}
                   onClick={() => void pick(option.mode)}
-                  className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-t3-accent disabled:pointer-events-none disabled:opacity-50"
+                  className="flex h-6 flex-1 items-center justify-center text-t3-muted outline-none first:rounded-l-md last:rounded-r-md hover:text-t3-fg focus-visible:ring-2 focus-visible:ring-[var(--t3-primary)] focus-visible:ring-inset disabled:opacity-40 data-[checked=false]:hover:bg-t3-accent data-[checked=true]:bg-[color-mix(in_srgb,var(--t3-input)_72%,transparent)] data-[checked=true]:text-t3-fg"
                 >
-                  <OptionIcon size={13} className="mt-0.5 shrink-0 text-t3-muted" />
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="text-[12px] text-t3-fg">{option.label}</span>
-                    <span className="text-[11px] leading-snug text-t3-muted">{denial ?? option.description}</span>
-                  </span>
-                  {saving === option.mode ? (
-                    <LoaderCircle size={12} className="mt-0.5 shrink-0 animate-spin text-t3-muted" />
-                  ) : (
-                    option.mode === mode && <Check size={13} className="mt-0.5 shrink-0 text-t3-fg" />
-                  )}
+                  {saving === option.mode ? <LoaderCircle size={14} className="animate-spin" /> : <OptionIcon size={14} />}
                 </button>
               );
             })}
-
-            {/* T3 offers the broadest mode left when a thread already runs above the policy's ceiling. */}
-            {ceiling !== undefined && fallback !== undefined && (
-              <div className="mt-1 border-t border-[var(--t3-border)] px-2 pt-1.5 pb-1">
-                <p className="text-[11px] leading-relaxed text-t3-muted">{ceiling}</p>
-                <button
-                  type="button"
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => void pick(fallback)}
-                  className="mt-1 rounded-md px-1.5 py-1 text-[11px] font-medium text-t3-fg transition-colors hover:bg-t3-accent"
-                >
-                  Switch to {fallbackLabel}
-                </button>
-              </div>
-            )}
           </div>
-          {error !== null && (
-            <p className="border-t border-[var(--t3-border)] px-2 py-1.5 text-[11px] whitespace-pre-wrap text-[var(--t3-error-foreground)]">
-              {error}
-            </p>
+          <div className="grid gap-0.5">
+            <span className={`text-sm ${previewed.mode === mode ? "text-t3-fg" : "text-t3-muted"}`}>{previewed.label}</span>
+            {/* Two lines reserved, so the menu does not shift while modes are previewed. */}
+            <span className="min-h-8 text-xs leading-4 text-t3-muted">{policyDenial(policy, previewed.mode) ?? previewed.description}</span>
+          </div>
+
+          {/* T3 offers the broadest mode left when a thread already runs above the policy's ceiling. */}
+          {ceiling !== undefined && fallback !== undefined && (
+            <div className="border-t border-[var(--t3-border)] pt-1.5">
+              <p className="text-xs leading-4 text-t3-muted">{ceiling}</p>
+              <button
+                type="button"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => void pick(fallback)}
+                className="mt-1 rounded-md px-1.5 py-1 text-xs font-medium text-t3-fg transition-colors hover:bg-t3-accent"
+              >
+                Switch to {fallbackLabel}
+              </button>
+            </div>
           )}
+          {error !== null && <p className="text-xs whitespace-pre-wrap text-[var(--t3-error-foreground)]">{error}</p>}
         </div>
       )}
     </div>

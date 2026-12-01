@@ -272,7 +272,7 @@ export function Panel({ state, style }: { state: OverlayState; style: CSSPropert
 
   return (
     <div
-      className={`group/chat relative flex min-h-0 flex-col ${entrance} ${outlineClass(settings.textOutline)} ${canCompose && !folded ? "pb-4" : ""}`}
+      className={`group/chat relative flex min-h-0 flex-col ${entrance} ${outlineClass(settings.textOutline)} ${canCompose && !folded ? "pb-2" : ""}`}
       // SAFETY: React passes custom properties through untouched; the CSS reads them as numbers and
       // percentages, and the style's other keys are the panel's placement from App.tsx.
       style={

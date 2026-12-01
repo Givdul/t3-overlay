@@ -1,4 +1,4 @@
-import { ArrowUp, ExternalLink, FileText, ListChecks, LoaderCircle, Mic, Paperclip, PenLine, Square, X } from "lucide-react";
+import { Check, ExternalLink, FileText, ListChecks, ListPlus, LoaderCircle, Mic, Paperclip, PenLine, X } from "lucide-react";
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type RefObject } from "react";
 import { formatAttachmentSize } from "../../../shared/attachments";
 import type {
@@ -16,18 +16,18 @@ import { ComposerMenu } from "./ComposerMenu";
 import { applyComposerSuggestion, clearComposerTrigger } from "./composerTrigger";
 import { ModelPicker } from "./ModelPicker";
 import { RuntimeModePicker } from "./RuntimeModePicker";
-import { TraitsPicker } from "./TraitsPicker";
 import { useComposerAttachments } from "./useComposerAttachments";
 import { useComposerMenu, type ComposerMenuItem } from "./useComposerMenu";
 import { useModelCatalog } from "./useModelCatalog";
 import { usePendingCaret } from "./usePendingCaret";
-import { useVoiceInput, type VoicePhase } from "./useVoiceInput";
+import { useVoiceInput, type VoiceInput, type VoicePhase } from "./useVoiceInput";
 
 // The panel's composer: plain text, attachments, dictation, Enter sends, Stop while a turn runs. Enter
 // queues behind the active run instead of starting one; T3 draws the queued message until it starts.
 // The new-thread draft draws the same card, and its send starts the thread instead of joining one.
-// Its footer holds T3's composer settings: the model, the model's options, plan mode and the thread's
-// permission mode. Typing `/` or `@` opens T3's own command and file menus above the box.
+// The card follows T3's composer surface (apps/web/src/components/chat/ComposerSurface.tsx): its footer
+// holds the model with its options and plan mode, and the strip under it the thread's context and
+// permission mode. Typing `/` or `@` opens T3's own command and file menus as a drawer above the card.
 
 export interface ComposerHandle {
   focus(): void;
@@ -38,7 +38,7 @@ export interface ComposerHandle {
 interface ComposerProps {
   side: "left" | "right";
   running: PanelRun | null;
-  /** The thread's project and machine, on the card's status row; the draft puts its project picker there. */
+  /** The thread's project and machine, on the strip under the card; the draft puts its pickers there. */
   context: ReactNode;
   /** "Working", "Waiting for you", or empty. */
   statusLabel: string;
@@ -95,7 +95,14 @@ export function Composer(props: ComposerProps) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<{ error: string; grant: boolean } | null>(null);
-  const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  /** The thread whose model picker or file drag highlight is active; switching threads clears both. */
+  const [pickerThread, setPickerThread] = useState<string | null>(null);
+  const [dragThread, setDragThread] = useState<string | null>(null);
+  const modelPickerOpen = pickerThread === props.threadKey;
+  const dragOver = dragThread === props.threadKey;
+  const setModelPickerOpen = (open: boolean) => setPickerThread(open ? props.threadKey : null);
+  const setDragOver = (active: boolean) => setDragThread(active ? props.threadKey : null);
+  const dragDepth = useRef(0);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const wantFocus = useRef(false);
@@ -188,6 +195,7 @@ export function Composer(props: ComposerProps) {
       setDraftText(cleared.text);
       setCaret(cleared.caret);
       placeCaret(cleared.caret);
+      catalog.reportError(null);
       setModelPickerOpen(true);
 
       return;
@@ -325,30 +333,343 @@ export function Composer(props: ComposerProps) {
     );
   }
 
+  const dictating = voice.phase !== "idle";
+  const imageAttachments = attachments.filter((attachment) => attachment.preview !== null);
+  const fileAttachments = attachments.filter((attachment) => attachment.preview === null);
+
   return (
     <div
-      className="relative -mt-4 flex shrink-0 flex-col rounded-2xl border border-[var(--t3-border)] bg-[color-mix(in_srgb,var(--t3-popover)_92%,transparent)] backdrop-blur-sm"
+      className="@container/composer-surface relative -mt-4 flex shrink-0 flex-col"
       onFocus={() => props.onFocusChange(true)}
       onBlur={(event) => {
         const next = event.relatedTarget instanceof Node ? event.relatedTarget : null;
 
         if (!event.currentTarget.contains(next)) props.onFocusChange(false);
       }}
+      onDragEnter={(event) => {
+        if (!attachable || !event.dataTransfer.types.includes("Files")) return;
+        dragDepth.current = dragOver ? dragDepth.current + 1 : 1;
+        setDragOver(true);
+      }}
+      onDragLeave={() => {
+        if (dragDepth.current === 0) return;
+        dragDepth.current -= 1;
+
+        if (dragDepth.current === 0) setDragOver(false);
+      }}
       onDragOver={(event) => {
         if (!attachable) return;
         event.preventDefault();
       }}
       onDrop={(event) => {
+        dragDepth.current = 0;
+        setDragOver(false);
+
         if (!attachable) return;
         event.preventDefault();
         draft.addFiles(Array.from(event.dataTransfer.files));
       }}
     >
-      {props.title !== null && <p className="truncate px-[14px] pt-2 pb-0.5 text-[12px] font-semibold text-t3-fg">{props.title}</p>}
-      <div className="flex items-center justify-between gap-2 px-4 pt-2 pb-1 text-[11px] text-t3-muted">
-        <span className="flex min-w-0 items-center">{props.context}</span>
-        <span className="flex shrink-0 items-center gap-1.5">
-          {/* T3 puts the permission picker on the draft's context strip; the thread's status row has room for it. */}
+      <div className="relative">
+        {menu.kind !== null && <ComposerMenu menu={menu} onPick={pickSuggestion} />}
+
+        <div
+          className={`relative z-10 w-full rounded-2xl p-px shadow-[var(--t3-shadow-composer)] before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:backdrop-blur-[var(--t3-glass-blur)] before:backdrop-saturate-[var(--t3-glass-saturation)] after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-[var(--t3-composer-outline)] after:shadow-[inset_0_1px_var(--t3-composer-highlight)] ${
+            dragOver
+              ? "ring-1 ring-[var(--t3-primary)]/70 ring-inset before:bg-t3-accent/45"
+              : "before:bg-[color-mix(in_srgb,var(--t3-surface-raised)_88%,transparent)]"
+          }`}
+        >
+        {props.title !== null && <p className="truncate px-4 pt-3 text-xs font-semibold text-t3-fg">{props.title}</p>}
+
+        <div className="relative px-4 pt-3.5 pb-2">
+          {imageAttachments.length > 0 && (
+            <div className="mb-3 flex flex-wrap gap-2">
+              {imageAttachments.map((attachment) => (
+                <div
+                  key={attachment.key}
+                  className="relative size-16 shrink-0 overflow-hidden rounded-lg border border-[var(--t3-border)] bg-[var(--t3-background)]"
+                >
+                  <img src={attachment.preview ?? undefined} alt={attachment.name} className="size-full object-cover" />
+                  {attachment.status !== "ready" && (
+                    <span
+                      className={`absolute inset-x-0 bottom-0 bg-black/65 px-1 text-center text-[10px] leading-4 ${
+                        attachment.status === "failed" ? "text-[var(--t3-error-foreground)]" : "text-white"
+                      }`}
+                    >
+                      {attachment.status === "failed" ? "Failed" : "Uploading"}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    aria-label={`Remove ${attachment.name}`}
+                    title={`Remove ${attachment.name}`}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => draft.remove(attachment)}
+                    className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-md bg-black/65 text-white ring-1 ring-white/20 transition-colors hover:bg-black/80"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {fileAttachments.length > 0 && (
+            <div className="mb-3 flex flex-col gap-1">
+              {fileAttachments.map((attachment) => (
+                <div key={attachment.key} className="flex min-w-0 items-center gap-2 py-1 text-sm text-t3-fg">
+                  <FileText size={16} className="shrink-0 text-t3-muted" />
+                  <span className="min-w-0 flex-1 truncate" title={attachment.name}>
+                    {attachment.name}
+                  </span>
+                  <span className={`shrink-0 text-xs ${attachment.status === "failed" ? "text-[var(--t3-error-foreground)]" : "text-t3-muted"}`}>
+                    {attachment.status === "uploading"
+                      ? "Uploading…"
+                      : attachment.status === "failed"
+                        ? "Failed"
+                        : formatAttachmentSize(attachment.sizeBytes)}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${attachment.name}`}
+                    title={`Remove ${attachment.name}`}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => draft.remove(attachment)}
+                    className="flex size-6 shrink-0 items-center justify-center rounded-md text-t3-muted transition-colors hover:bg-t3-accent hover:text-t3-fg"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <textarea
+            ref={textarea}
+            rows={1}
+            value={text}
+            onChange={(event) => {
+              const value = event.target.value;
+
+              setDraftText(value);
+              setCaret(event.target.selectionStart ?? value.length);
+            }}
+            onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? textRef.current.length)}
+            onClick={(event) => setCaret(event.currentTarget.selectionStart ?? textRef.current.length)}
+            onKeyUp={(event) => setCaret(event.currentTarget.selectionStart ?? textRef.current.length)}
+            onPaste={(event) => {
+              const files = Array.from(event.clipboardData.files);
+
+              // An image paste attaches the image; a file with text keeps the text as text, as T3 does.
+              if (!attachable || files.length === 0) return;
+
+              if (!files.some((file) => file.type.startsWith("image/")) && event.clipboardData.getData("text/plain") !== "") return;
+              event.preventDefault();
+              draft.addFiles(files);
+            }}
+            onKeyDown={(event) => {
+              // An IME's Enter confirms the candidate, not the message.
+              if (event.nativeEvent.isComposing) return;
+
+              // An open menu takes the keys it needs: arrows move its highlight while it lists rows, Enter
+              // or Tab picks the highlighted row, and Escape closes it alone rather than the panel behind it.
+              // With nothing highlighted, Enter and Tab fall through to the send below.
+              if (menu.kind !== null) {
+                if ((event.key === "ArrowDown" || event.key === "ArrowUp") && menu.items.length > 0) {
+                  event.preventDefault();
+                  menu.move(event.key === "ArrowDown" ? 1 : -1);
+
+                  return;
+                }
+
+                if (event.key === "Enter" || (event.key === "Tab" && !event.shiftKey)) {
+                  const item = menu.chosen();
+
+                  if (item !== null) {
+                    event.preventDefault();
+                    pickSuggestion(item);
+
+                    return;
+                  }
+                }
+
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  menu.dismiss();
+
+                  return;
+                }
+              }
+
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                void submit();
+              }
+            }}
+            placeholder={
+              props.editingQueued
+                ? "Edit the queued message"
+                : props.running !== null
+                  ? "Queue a message"
+                  : props.composerMenus
+                    ? "Ask anything. @ files, $ skills, / commands"
+                    : "Ask anything"
+            }
+            className="block w-full max-h-40 min-h-[22px] resize-none bg-transparent text-[length:var(--t3-font-size-prompt)] leading-relaxed text-t3-fg outline-none select-text placeholder:text-[color-mix(in_srgb,var(--t3-muted-foreground)_65%,transparent)]"
+          />
+        </div>
+
+        {refusal !== null && (
+          <div className="mx-4 mb-2 rounded-lg border border-[var(--t3-border)] bg-[var(--t3-code-background)] p-2">
+            <p className="text-[11px] leading-relaxed text-t3-muted">T3 Code did not take this from the overlay.</p>
+            <p className="mt-0.5 text-[12px] leading-relaxed whitespace-pre-wrap text-t3-fg">{refusal.error}</p>
+            {refusal.grant && (
+              <p className="mt-0.5 text-[11px] leading-relaxed text-t3-muted">Grant remote control from the tray to allow this from the overlay.</p>
+            )}
+            <button
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => props.onOpenInT3?.()}
+              className="mt-1.5 flex items-center gap-1 rounded-md text-[11px] font-medium text-t3-muted transition-colors hover:text-t3-fg"
+            >
+              <ExternalLink size={11} />
+              Open in T3
+            </button>
+          </div>
+        )}
+
+        {error !== null && <p className="px-4 pb-2 text-xs whitespace-pre-wrap text-[var(--t3-error-foreground)]">{error}</p>}
+
+        <div className="flex min-w-0 flex-nowrap items-center overflow-visible px-2 pb-2">
+          {attachable && !dictating && (
+            <div className="me-2">
+              <input
+                ref={picker}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={(event) => {
+                  const files = Array.from(event.currentTarget.files ?? []);
+                  event.currentTarget.value = "";
+                  draft.addFiles(files);
+                }}
+              />
+              <button
+                type="button"
+                title="Attach files"
+                aria-label="Attach files"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => picker.current?.click()}
+                className="flex size-7 shrink-0 items-center justify-center rounded-[var(--t3-control-radius)] text-t3-muted transition-colors hover:bg-t3-accent hover:text-t3-fg active:scale-[0.97]"
+              >
+                <Paperclip size={16} className="translate-y-px" />
+              </button>
+            </div>
+          )}
+          <div className="flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-2">
+            <div className={`flex min-w-0 flex-1 items-center justify-end gap-0.5 ${dictating ? "hidden" : ""}`}>
+              {props.modelSelection !== null && (
+                <ModelPicker
+                  key={props.threadKey}
+                  catalog={catalog}
+                  current={props.modelSelection}
+                  traits={props.modelTraits}
+                  open={modelPickerOpen}
+                  onOpenChange={(open) => {
+                    setModelPickerOpen(open);
+
+                    // The picker's search had the keys; the box takes them back.
+                    if (!open) textarea.current?.focus();
+                  }}
+                  onPick={props.onPickModel}
+                  onPickOptions={props.onPickModelOptions}
+                />
+              )}
+              {planAllowed && (
+                <button
+                  type="button"
+                  title={planOn ? "Plan mode: on" : "Plan mode: off"}
+                  aria-label={planOn ? "Turn plan mode off" : "Turn plan mode on"}
+                  aria-pressed={planOn}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => void togglePlan()}
+                  className="flex h-7 shrink-0 items-center gap-1 rounded-[var(--t3-control-radius)] px-1.5 text-xs font-medium text-[color-mix(in_srgb,var(--t3-foreground)_80%,transparent)] transition-colors outline-none hover:bg-t3-accent hover:text-t3-fg active:scale-[0.97] aria-pressed:bg-t3-accent aria-pressed:text-t3-fg"
+                >
+                  <ListChecks size={14} />
+                  Plan
+                </button>
+              )}
+            </div>
+            <div className={`flex min-w-0 items-center justify-end gap-1.5 ${dictating ? "flex-1" : "shrink-0"}`}>
+              {dictating ? (
+                <VoicePill voice={voice} />
+              ) : (
+                props.voiceTranscription && (
+                  <button
+                    type="button"
+                    title="Start voice input"
+                    aria-label="Start voice input"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={voice.toggle}
+                    className="flex size-7 shrink-0 items-center justify-center rounded-[var(--t3-control-radius)] text-t3-muted transition-colors hover:bg-t3-accent hover:text-t3-fg active:scale-[0.97]"
+                  >
+                    <Mic size={16} />
+                  </button>
+                )
+              )}
+              {props.running !== null && (
+                <button
+                  type="button"
+                  title="Stop"
+                  aria-label="Stop generation"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    void window.overlay.panel({ type: "stop" });
+                    textarea.current?.focus();
+                  }}
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--t3-error-foreground)_90%,transparent)] text-white shadow-[var(--t3-inset-highlight),0_1px_2px_0_color-mix(in_srgb,var(--t3-error-foreground)_24%,transparent)] transition-colors duration-150 hover:bg-[var(--t3-error-foreground)] active:shadow-[var(--t3-inset-pressed)]"
+                >
+                  <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden>
+                    <rect x="2" y="2" width="8" height="8" rx="1.5" />
+                  </svg>
+                </button>
+              )}
+              <button
+                type="button"
+                title={
+                  uploading ? "Waiting for the upload" : props.editingQueued ? "Update queued message" : props.running === null ? "Send" : "Queue message"
+                }
+                aria-label={props.editingQueued ? "Update queued message" : props.running === null ? "Send" : "Queue message"}
+                aria-busy={sending || undefined}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => void submit()}
+                disabled={sending || uploading || (text.trim() === "" && attachments.length === 0)}
+                className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--t3-primary)] text-white transition-all duration-150 hover:scale-105 hover:bg-[color-mix(in_srgb,var(--t3-primary)_90%,#000)] enabled:shadow-[var(--t3-inset-highlight),0_1px_2px_0_color-mix(in_srgb,var(--t3-primary)_24%,transparent)] active:shadow-[var(--t3-inset-pressed)] disabled:pointer-events-none disabled:bg-[color-mix(in_srgb,var(--t3-foreground)_12%,transparent)] disabled:text-t3-muted disabled:shadow-none"
+              >
+                {sending ? (
+                  <LoaderCircle size={16} className="animate-spin" />
+                ) : props.editingQueued ? (
+                  <Check size={16} />
+                ) : props.running !== null ? (
+                  <ListPlus size={16} />
+                ) : (
+                  <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden>
+                    <path d="M7 11.5V2.5M7 2.5L3 6.5M7 2.5L11 6.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+        </div>
+      </div>
+
+      <div className={`relative flex w-full min-w-0 items-center gap-1.5 px-2 pt-1.5 text-xs font-normal text-t3-muted ${props.side === "left" ? "pe-5" : "ps-5"}`}>
+        <span className="flex min-w-0 items-center truncate">{props.context}</span>
+        <span className="ms-auto flex shrink-0 items-center gap-1.5">
+          {props.statusLabel !== "" && <span>{props.statusLabel}</span>}
           {props.runtimeMode !== null && named !== null && (
             <RuntimeModePicker
               current={props.runtimeMode}
@@ -357,302 +678,81 @@ export function Composer(props: ComposerProps) {
               onPick={props.onPickRuntimeMode}
             />
           )}
-          {props.statusLabel !== "" && <span>{props.statusLabel}</span>}
         </span>
       </div>
+    </div>
+  );
+}
 
-      {menu.kind !== null && <ComposerMenu menu={menu} onPick={pickSuggestion} />}
+/**
+ * T3's dictation capsule (apps/web/src/components/chat/ComposerSpeechButton.tsx, VoiceInputPill.tsx):
+ * cancel, then the timer and the microphone's waveform while it records, then finish.
+ */
+function VoicePill({ voice }: { voice: VoiceInput }) {
+  const recording = voice.phase === "recording";
+  const starting = voice.phase === "preparing";
 
-      {attachments.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 px-4 pt-1 pb-0.5">
-          {attachments.map((attachment) =>
-            attachment.preview !== null ? (
-              <div
-                key={attachment.key}
-                className="relative size-12 shrink-0 overflow-hidden rounded-lg border border-[color-mix(in_srgb,var(--t3-border)_100%,transparent)] bg-[var(--t3-message-surface)]"
-              >
-                <img src={attachment.preview} alt={attachment.name} className="size-full object-cover" />
-                {attachment.status !== "ready" && (
-                  <span
-                    className={`absolute inset-x-0 bottom-0 bg-black/65 px-1 text-center text-[9px] leading-4 ${
-                      attachment.status === "failed" ? "text-[var(--t3-error-foreground)]" : "text-white"
-                    }`}
-                  >
-                    {attachment.status === "failed" ? "Failed" : "Uploading"}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  aria-label={`Remove ${attachment.name}`}
-                  title={`Remove ${attachment.name}`}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => draft.remove(attachment)}
-                  className="absolute top-1 right-1 flex size-4 items-center justify-center rounded-full bg-black/60 text-white/90 transition-colors hover:bg-black/85"
-                >
-                  <X size={10} />
-                </button>
-              </div>
-            ) : (
-              <div
-                key={attachment.key}
-                className="flex h-8 w-full min-w-0 items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--t3-border)_100%,transparent)] bg-[color-mix(in_srgb,var(--t3-foreground)_4%,transparent)] py-1 ps-2 pe-1 text-[11px] text-t3-fg"
-              >
-                <FileText size={12} className="shrink-0 text-t3-muted" />
-                <span className="min-w-0 flex-1 truncate" title={attachment.name}>
-                  {attachment.name}
-                </span>
-                <span className={`shrink-0 ${attachment.status === "failed" ? "text-[var(--t3-error-foreground)]" : "text-t3-muted"}`}>
-                  {attachment.status === "uploading"
-                    ? "Uploading…"
-                    : attachment.status === "failed"
-                      ? "Failed"
-                      : formatAttachmentSize(attachment.sizeBytes)}
-                </span>
-                <button
-                  type="button"
-                  aria-label={`Remove ${attachment.name}`}
-                  title={`Remove ${attachment.name}`}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => draft.remove(attachment)}
-                  className="flex size-5 shrink-0 items-center justify-center rounded text-t3-muted transition-colors hover:text-t3-fg"
-                >
-                  <X size={11} />
-                </button>
-              </div>
-            ),
-          )}
-        </div>
-      )}
-
-      <textarea
-        ref={textarea}
-        rows={1}
-        value={text}
-        onChange={(event) => {
-          const value = event.target.value;
-
-          setDraftText(value);
-          setCaret(event.target.selectionStart ?? value.length);
-        }}
-        onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? textRef.current.length)}
-        onClick={(event) => setCaret(event.currentTarget.selectionStart ?? textRef.current.length)}
-        onKeyUp={(event) => setCaret(event.currentTarget.selectionStart ?? textRef.current.length)}
-        onPaste={(event) => {
-          const files = Array.from(event.clipboardData.files);
-
-          // An image paste attaches the image; a file with text keeps the text as text, as T3 does.
-          if (!attachable || files.length === 0) return;
-
-          if (!files.some((file) => file.type.startsWith("image/")) && event.clipboardData.getData("text/plain") !== "") return;
-          event.preventDefault();
-          draft.addFiles(files);
-        }}
-        onKeyDown={(event) => {
-          // An IME's Enter confirms the candidate, not the message.
-          if (event.nativeEvent.isComposing) return;
-
-          // An open menu takes the keys it needs: arrows move its highlight while it lists rows, Enter
-          // or Tab picks the highlighted row, and Escape closes it alone rather than the panel behind it.
-          // With nothing highlighted, Enter and Tab fall through to the send below.
-          if (menu.kind !== null) {
-            if ((event.key === "ArrowDown" || event.key === "ArrowUp") && menu.items.length > 0) {
-              event.preventDefault();
-              menu.move(event.key === "ArrowDown" ? 1 : -1);
-
-              return;
-            }
-
-            if (event.key === "Enter" || (event.key === "Tab" && !event.shiftKey)) {
-              const item = menu.chosen();
-
-              if (item !== null) {
-                event.preventDefault();
-                pickSuggestion(item);
-
-                return;
-              }
-            }
-
-            if (event.key === "Escape") {
-              event.preventDefault();
-              event.stopPropagation();
-              menu.dismiss();
-
-              return;
-            }
-          }
-
-          if (event.key === "Enter" && !event.shiftKey) {
-            event.preventDefault();
-            void submit();
-          }
-        }}
-        placeholder={props.editingQueued ? "Edit the queued message" : props.running === null ? "Write a message" : "Queue a message"}
-        className="mx-4 max-h-40 min-h-[22px] resize-none bg-transparent py-1.5 text-[length:var(--t3-font-size-prompt)] leading-relaxed text-t3-fg outline-none select-text placeholder:text-t3-muted"
-      />
-
-      {refusal !== null && (
-        <div className="mx-4 mt-1 mb-1 rounded-lg border border-[color-mix(in_srgb,var(--t3-border)_100%,transparent)] bg-[var(--t3-code-background)] p-2">
-          <p className="text-[11px] leading-relaxed text-t3-muted">T3 Code did not take this from the overlay.</p>
-          <p className="mt-0.5 text-[12px] leading-relaxed whitespace-pre-wrap text-t3-fg">{refusal.error}</p>
-          {refusal.grant && (
-            <p className="mt-0.5 text-[11px] leading-relaxed text-t3-muted">
-              Grant remote control from the tray to allow this from the overlay.
-            </p>
-          )}
-          <button
-            type="button"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => props.onOpenInT3?.()}
-            className="mt-1.5 flex items-center gap-1 rounded-md text-[11px] font-medium text-t3-muted transition-colors hover:text-t3-fg"
-          >
-            <ExternalLink size={11} />
-            Open in T3
-          </button>
-        </div>
-      )}
-
-      {error !== null && (
-        <div className="flex items-start gap-1.5 px-4 pt-1 pb-1 text-[11px] text-[var(--t3-error-foreground)]">
-          <span className="min-w-0 flex-1 whitespace-pre-wrap">{error}</span>
-        </div>
-      )}
-
-      <div className="flex h-9 items-center gap-1 px-4 pb-1">
-        {attachable && (
+  return (
+    <div className="flex h-8 max-w-fit min-w-0 flex-1 items-center gap-1.5 rounded-full bg-[color-mix(in_srgb,var(--t3-foreground)_4%,transparent)] p-0.5 ring-1 ring-[var(--t3-border)] ring-inset">
+      <button
+        type="button"
+        title="Cancel voice input"
+        aria-label="Cancel voice input"
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={voice.cancel}
+        className="flex size-7 shrink-0 items-center justify-center rounded-full text-t3-muted transition-colors hover:bg-t3-accent hover:text-t3-fg"
+      >
+        <X size={16} />
+      </button>
+      <div
+        role="status"
+        aria-label={starting ? "Starting…" : recording ? "Recording" : "Transcribing…"}
+        className={`flex min-w-0 flex-1 items-center gap-2 overflow-hidden ${recording || starting ? "" : "pe-2.5"}`}
+      >
+        {recording || starting ? (
           <>
-            <input
-              ref={picker}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={(event) => {
-                const files = Array.from(event.currentTarget.files ?? []);
-                event.currentTarget.value = "";
-                draft.addFiles(files);
-              }}
-            />
-            <button
-              type="button"
-              title="Attach files"
-              aria-label="Attach files"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => picker.current?.click()}
-              className="flex size-8 shrink-0 items-center justify-center rounded-full text-t3-muted transition-colors hover:bg-t3-accent hover:text-t3-fg"
-            >
-              <Paperclip size={15} />
-            </button>
+            <span aria-hidden className={`size-2 shrink-0 rounded-full ${starting ? "bg-[color-mix(in_srgb,var(--t3-muted-foreground)_40%,transparent)]" : "bg-[var(--t3-error-foreground)]"}`} />
+            <span className="shrink-0 text-xs text-t3-muted tabular-nums">{clock(starting ? 0 : voice.seconds)}</span>
+            <div className="me-1.5 flex w-16 min-w-0 shrink grow">
+              <VoiceWaveform levels={voice.levels} />
+            </div>
+          </>
+        ) : (
+          <>
+            <LoaderCircle size={14} className="shrink-0 animate-spin text-t3-muted" />
+            <span className="min-w-0 truncate text-sm text-t3-muted">Transcribing…</span>
           </>
         )}
-        {props.modelSelection !== null && (
-          <ModelPicker
-            catalog={catalog}
-            current={props.modelSelection}
-            open={modelPickerOpen}
-            onOpenChange={setModelPickerOpen}
-            onPick={props.onPickModel}
-          />
-        )}
-        {props.modelTraits && props.modelSelection !== null && (
-          <TraitsPicker
-            threadKey={props.threadKey}
-            model={named?.model ?? null}
-            current={props.modelSelection}
-            onPick={props.onPickModelOptions}
-          />
-        )}
-        {planAllowed && (
-          <button
-            type="button"
-            title={planOn ? "Plan mode: on" : "Plan mode: off"}
-            aria-label={planOn ? "Turn plan mode off" : "Turn plan mode on"}
-            aria-pressed={planOn}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => void togglePlan()}
-            className={`flex h-7 shrink-0 items-center gap-1 rounded-full px-2 text-[11px] transition-colors ${
-              planOn ? "bg-t3-accent text-t3-fg" : "text-t3-muted hover:bg-t3-accent hover:text-t3-fg"
-            }`}
-          >
-            <ListChecks size={12} className="shrink-0" />
-            <span className="shrink-0">Plan</span>
-          </button>
-        )}
-        {voice.phase === "recording" ? (
-          <div
-            role="status"
-            aria-label="Recording"
-            className="flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-[color-mix(in_srgb,var(--t3-error-foreground)_18%,transparent)] ps-2 pe-1"
-          >
-            <span aria-hidden className="size-2 shrink-0 animate-pulse rounded-full bg-[var(--t3-error-foreground)]" />
-            <span className="shrink-0 text-[11px] text-t3-fg tabular-nums">{clock(voice.seconds)}</span>
-            <button
-              type="button"
-              title="Finish voice input"
-              aria-label="Finish voice input"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={voice.toggle}
-              className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--t3-error-foreground)_85%,transparent)] text-white transition-colors hover:bg-[var(--t3-error-foreground)]"
-            >
-              <Square size={9} fill="currentColor" />
-            </button>
-          </div>
-        ) : voice.phase === "preparing" || voice.phase === "transcribing" ? (
-          <div role="status" className="flex h-8 shrink-0 items-center gap-1.5 px-1 text-[11px] text-t3-muted">
-            <LoaderCircle size={12} className="shrink-0 animate-spin" />
-            <span className="shrink-0">{voice.phase === "preparing" ? "Starting…" : "Transcribing…"}</span>
-          </div>
-        ) : (
-          props.voiceTranscription && (
-            <button
-              type="button"
-              title="Start voice input"
-              aria-label="Start voice input"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={voice.toggle}
-              className="flex size-8 shrink-0 items-center justify-center rounded-full text-t3-muted transition-colors hover:bg-t3-accent hover:text-t3-fg"
-            >
-              <Mic size={15} />
-            </button>
-          )
-        )}
-        {props.running !== null && (
-          <button
-            type="button"
-            title="Stop"
-            aria-label="Stop"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => {
-              void window.overlay.panel({ type: "stop" });
-              textarea.current?.focus();
-            }}
-            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--t3-error-foreground)_90%,transparent)] text-white hover:bg-[var(--t3-error-foreground)]"
-          >
-            <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden>
-              <rect x="2" y="2" width="8" height="8" rx="1.5" />
-            </svg>
-          </button>
-        )}
-        <div className="min-w-0 flex-1" />
+      </div>
+      {(recording || starting) && (
         <button
           type="button"
-          title={
-            uploading
-              ? "Waiting for the upload"
-              : props.editingQueued
-                ? "Update queued message"
-                : props.running === null
-                  ? "Send"
-                  : "Queue message"
-          }
-          aria-label={props.editingQueued ? "Update queued message" : props.running === null ? "Send" : "Queue message"}
+          title="Finish voice input"
+          aria-label="Finish voice input"
+          disabled={starting}
           onMouseDown={(event) => event.preventDefault()}
-          onClick={() => void submit()}
-          disabled={sending || uploading || (text.trim() === "" && attachments.length === 0)}
-          className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--t3-primary)] text-white shadow-[inset_0_1px_#ffffff29,0_1px_2px_0_color-mix(in_oklab,var(--t3-primary)_24%,transparent)] transition-colors hover:bg-[color-mix(in_srgb,var(--t3-primary)_90%,#000)] disabled:pointer-events-none disabled:bg-[color-mix(in_srgb,var(--t3-foreground)_12%,transparent)] disabled:text-t3-muted disabled:shadow-none"
+          onClick={voice.toggle}
+          className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[var(--t3-primary)] text-white shadow-[var(--t3-inset-highlight)] transition-colors hover:bg-[color-mix(in_srgb,var(--t3-primary)_90%,#000)] disabled:opacity-64"
         >
-          <ArrowUp size={15} />
+          {starting ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={16} />}
         </button>
-      </div>
+      )}
+    </div>
+  );
+}
+
+/** The recent loudness readings as bars, newest on the right (VoiceInputPill.tsx, VoiceWaveform). */
+function VoiceWaveform({ levels }: { levels: number[] }) {
+  return (
+    <div aria-hidden className="flex h-4 min-w-0 flex-1 items-center justify-end gap-0.5 overflow-hidden">
+      {levels.map((value, index) => (
+        <span
+          // A bar is a slot in the sliding window, so its position is its identity.
+          key={index}
+          className="h-full w-0.5 shrink-0 origin-center rounded-full bg-t3-fg transition-[transform,opacity] duration-100 ease-out"
+          style={{ opacity: 0.3 + value * 0.55, transform: `scaleY(${Math.max(0.2, value)})` }}
+        />
+      ))}
     </div>
   );
 }

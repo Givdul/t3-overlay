@@ -1661,18 +1661,20 @@ export function trimModels(config: WireServerConfig | undefined, cwd: string | n
     const snapshot = (provider.workspaceSnapshots ?? []).find((candidate) => cwd !== null && candidate.cwd !== undefined && sameProjectRoot(candidate.cwd, cwd));
     const skills = trimProviderSkills(snapshot?.skills ?? provider.skills);
 
-    return [
-      {
-        instanceId,
-        displayName: provider.displayName ?? provider.driver ?? instanceId,
-        // T3's own graph: a provider that names no toggle still shows it, and one that names no modes takes all.
-        showInteractionModeToggle: provider.showInteractionModeToggle !== false,
-        supportedRuntimeModes: (provider.supportedRuntimeModes ?? []).filter(Boolean),
-        models,
-        commands: trimProviderCommands(snapshot?.slashCommands ?? provider.slashCommands, skills),
-        skills,
-      },
-    ];
+    const trimmed: PanelModelProvider = {
+      instanceId,
+      displayName: provider.displayName ?? provider.driver ?? instanceId,
+      // T3's own graph: a provider that names no toggle still shows it, and one that names no modes takes all.
+      showInteractionModeToggle: provider.showInteractionModeToggle !== false,
+      supportedRuntimeModes: (provider.supportedRuntimeModes ?? []).filter(Boolean),
+      models,
+      commands: trimProviderCommands(snapshot?.slashCommands ?? provider.slashCommands, skills),
+      skills,
+    };
+
+    if (provider.driver !== undefined) trimmed.driver = provider.driver;
+
+    return [trimmed];
   });
 }
 
