@@ -31,6 +31,16 @@
   --t3-shadow-dropdown: 0 16px 40px -18px rgb(0 0 0 / 55%);
   --t3-inset-highlight: inset 0 1px rgb(255 255 255 / 16%);
   --t3-inset-pressed: inset 0 1px rgb(0 0 0 / 8%);
+  /* T3's semantic timeline tokens (dark): work-log icons and labels, message text, diff counts. */
+  --t3-secondary: oklch(0.269 0 0);
+  --t3-icon-muted: color-mix(in srgb, var(--t3-muted-foreground) 80%, transparent);
+  --t3-secondary-label: var(--t3-muted-foreground);
+  --t3-message-foreground: color-mix(in oklab, var(--t3-foreground) 90%, transparent);
+  --t3-warning-surface: color-mix(in srgb, var(--t3-warning-foreground) 10%, transparent);
+  --t3-diff-addition: oklch(0.765 0.177 163.223);
+  --t3-diff-deletion: oklch(0.704 0.191 22.216);
+  --t3-text-2xs: 0.6875rem;
+  --t3-text-3xs: 0.625rem;
 }
 
 /* T3's menu glass (apps/web/src/index.css, `dropdown-glass`), over its raised surface. */
@@ -58,6 +68,7 @@
   --color-t3-accent: var(--t3-accent);
   --color-t3-popover: var(--t3-popover);
   --color-t3-info: var(--t3-info-foreground);
+  --color-t3-code: var(--t3-code-background);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --font-sans: -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
   --font-mono: "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
@@ -90,6 +101,50 @@ body {
 @keyframes unread-blink {
   50% {
     opacity: 0.3;
+  }
+}
+
+/* T3's live tool label: a highlight sweeps through the text while the step runs. Under a text outline the
+   gradient fill would let the shadow show through the clipped glyphs, so there the label keeps its solid
+   colour and outline and only its opacity breathes. */
+@media (prefers-reduced-motion: no-preference) {
+  .live-tool-shine {
+    background-image: linear-gradient(
+      90deg,
+      currentcolor 0%,
+      currentcolor 40%,
+      var(--t3-foreground) 50%,
+      currentcolor 60%,
+      currentcolor 100%
+    );
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: live-tool-shine 2s linear infinite;
+  }
+
+  .text-outline-thin .live-tool-shine,
+  .text-outline-thick .live-tool-shine {
+    background-image: none;
+    -webkit-text-fill-color: currentcolor;
+    animation: live-tool-pulse 2s ease-in-out infinite;
+  }
+}
+
+@keyframes live-tool-shine {
+  from {
+    background-position: 100% 0;
+  }
+
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@keyframes live-tool-pulse {
+  50% {
+    opacity: 0.6;
   }
 }
 
@@ -137,8 +192,11 @@ body {
   background: color-mix(in srgb, var(--t3-foreground) 12%, transparent);
 }
 
-/* T3's chat markdown (apps/web/src/index.css, `.chat-markdown`), trimmed to what this renderer emits. */
+/* T3's chat markdown (apps/web/src/index.css, `.chat-markdown`), trimmed to what this renderer emits.
+   The size follows the prompt font setting, 14px by default, as T3's `text-sm leading-relaxed`. */
 .t3-prose {
+  font-size: var(--t3-font-size-prompt);
+  line-height: 1.625;
   overflow-wrap: anywhere;
 }
 
@@ -154,7 +212,6 @@ body {
 .t3-prose ul,
 .t3-prose ol,
 .t3-prose blockquote,
-.t3-prose pre,
 .t3-prose .t3-prose-table {
   margin: 0.65rem 0;
 }
@@ -193,13 +250,18 @@ body {
   color: var(--t3-muted-foreground);
 }
 
+.t3-prose ul,
+.t3-prose ol {
+  --list-gutter: 1.25rem;
+
+  padding-inline-start: var(--list-gutter);
+}
+
 .t3-prose ul {
-  padding-inline-start: 1.25rem;
   list-style-type: disc;
 }
 
 .t3-prose ol {
-  padding-inline-start: 1.25rem;
   list-style-type: decimal;
 }
 
@@ -219,30 +281,57 @@ body {
   margin: 0;
 }
 
-.t3-prose input[type="checkbox"] {
+/* A task item hangs its checkbox in the list's gutter, where the bullet would sit. */
+.t3-prose li.task-list-item {
+  list-style: none;
+}
+
+.t3-prose li.task-list-item input[type="checkbox"] {
+  margin-inline: calc(-1 * var(--list-gutter, 1.25rem)) 0.35em;
+  vertical-align: middle;
   accent-color: var(--t3-primary);
 }
 
-.t3-prose pre {
-  max-width: 100%;
-  overflow-x: auto;
-  border: 1px solid var(--t3-border);
-  border-radius: 8px;
-  padding: 0.8rem 0.9rem;
-  background: var(--t3-code-background);
+/* A fence: a header with its language and controls over a borderless body (T3's ChatMarkdownCodeBlock). */
+.t3-prose .chat-markdown-codeblock {
+  margin: 0.65rem 0;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--t3-border) 70%, transparent);
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--t3-code-background) 80%, transparent);
+  line-height: 1.375;
+  text-align: start;
 }
 
-.t3-prose pre code {
+.t3-prose .chat-markdown-codeblock pre {
+  margin: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 0;
+  padding: 0.5rem 0.75rem 0.75rem;
+  background: transparent;
+  font-size: var(--t3-text-2xs);
+  white-space: pre;
+}
+
+.t3-prose .chat-markdown-codeblock[data-wrap="true"] pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.t3-prose .chat-markdown-codeblock pre code {
   font-family: var(--font-mono);
-  font-size: var(--t3-font-size-code);
+  font-size: inherit;
 }
 
 .t3-prose :not(pre) > code {
-  border-radius: 4px;
-  padding: 0.1rem 0.3rem;
-  background: var(--t3-code-background);
+  border-radius: 0.25rem;
+  padding: 0.1em 0.35em;
+  background: color-mix(in srgb, var(--t3-foreground) 10%, transparent);
   font-family: var(--font-mono);
-  font-size: 0.9em;
+  font-size: 0.85em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 .t3-prose blockquote {
@@ -260,9 +349,13 @@ body {
   cursor: pointer;
 }
 
-.t3-prose a:hover {
-  text-decoration: underline;
-  text-underline-offset: 2px;
+/* T3 underlines a hovered link with dots, drawn as a background so it clears descenders. */
+.t3-prose a:hover,
+.t3-prose a:focus-visible {
+  background-image: radial-gradient(circle, currentcolor 0.75px, transparent 1px);
+  background-size: 4px 2px;
+  background-position: 0 100%;
+  background-repeat: repeat-x;
 }
 
 .t3-prose img {
@@ -280,14 +373,32 @@ body {
   font-size: 0.9em;
 }
 
+/* Rules between rows only, the outer cells flush with the text around the table. */
 .t3-prose th,
 .t3-prose td {
-  border: 1px solid var(--t3-border);
-  padding: 0.3rem 0.5rem;
+  max-width: 24rem;
+  border-bottom: 1px solid var(--t3-border);
+  padding: 0.45rem 0.75rem;
   text-align: start;
+  vertical-align: top;
 }
 
-.t3-prose th {
+.t3-prose th:first-child,
+.t3-prose td:first-child {
+  padding-inline-start: 0;
+}
+
+.t3-prose th:last-child,
+.t3-prose td:last-child {
+  padding-inline-end: 0;
+}
+
+.t3-prose tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.t3-prose thead th {
+  padding-block: 0.55rem;
   font-weight: 600;
 }
 

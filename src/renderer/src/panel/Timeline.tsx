@@ -1,5 +1,6 @@
 import {
   Check,
+  ChevronDown,
   ChevronRight,
   Circle,
   CircleAlert,
@@ -20,11 +21,13 @@ import {
   TriangleAlert,
   Wrench,
   X,
+  type LucideIcon,
 } from "lucide-react";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import type { PanelAttachment, PanelItem, PanelQueuedMessage, PanelRow, PanelView } from "../../../shared/panel";
 import { formatAttachmentSize } from "../../../shared/attachments";
 import { Markdown } from "../markdown";
+import { useCopied } from "../useCopied";
 import { activeRun, forceStopNotice, queuedRunEditBlockedReason, type PendingRequests, type RunStop } from "./model";
 import { ApprovalCard, QuestionCard } from "./Requests";
 import { failed, timelineEntries, type GroupAction, type TimelineEntry } from "./timelineRows";
@@ -86,9 +89,10 @@ export function Timeline(props: TimelineProps) {
     pending.approvals.length + pending.questions.length > 0,
   );
 
-  const drawRow = (row: PanelRow) => (
+  const drawRow = (row: PanelRow, joins?: BubbleJoins) => (
     <TimelineRow
       item={row.item}
+      joins={joins}
       pending={pending}
       connection={props.connection}
       commandOutputStreaming={view.commandOutputStreaming}
@@ -273,6 +277,7 @@ function RunStopCard({ stop, forceStop, onResult }: { stop: RunStop; forceStop: 
 
 function TimelineRow({
   item,
+  joins,
   pending,
   connection,
   commandOutputStreaming,
@@ -283,6 +288,8 @@ function TimelineRow({
   onImageOpen,
 }: {
   item: PanelItem;
+  /** For a user message: whether user bubbles sit directly above and below it. */
+  joins: BubbleJoins | undefined;
   pending: PendingRequests;
   /** The panel's connection epoch; a reconnect reopens a running row's output stream. */
   connection: number;
@@ -299,7 +306,7 @@ function TimelineRow({
 }) {
   switch (item.type) {
     case "user_message":
-      return <UserMessageRow item={item} imagePreviews={imagePreviews} onLink={onLink} onImageOpen={onImageOpen} />;
+      return <UserMessageRow item={item} joins={joins} imagePreviews={imagePreviews} onLink={onLink} onImageOpen={onImageOpen} />;
     case "assistant_message":
       return <AssistantMessageRow item={item} onLink={onLink} />;
     case "reasoning":
@@ -351,16 +358,31 @@ function TimelineRow({
 
 // ---------------------------------------------------------------- folds and groups
 
-type DrawRow = (row: PanelRow) => ReactNode;
-
-function Entries({ entries, drawRow }: { entries: readonly TimelineEntry[]; drawRow: DrawRow }) {
-  return entries.map((entry) => <Entry key={entry.key} entry={entry} drawRow={drawRow} />);
+/** Whether a user bubble sits under or over another, as T3 tightens the corners that touch. */
+interface BubbleJoins {
+  above: boolean;
+  below: boolean;
 }
 
-function Entry({ entry, drawRow }: { entry: TimelineEntry; drawRow: DrawRow }) {
+type DrawRow = (row: PanelRow, joins?: BubbleJoins) => ReactNode;
+
+const isUserEntry = (entry: TimelineEntry | undefined) => entry?.kind === "row" && entry.row.item.type === "user_message";
+
+function Entries({ entries, drawRow }: { entries: readonly TimelineEntry[]; drawRow: DrawRow }) {
+  return entries.map((entry, index) => (
+    <Entry
+      key={entry.key}
+      entry={entry}
+      drawRow={drawRow}
+      joins={{ above: isUserEntry(entries[index - 1]), below: isUserEntry(entries[index + 1]) }}
+    />
+  ));
+}
+
+function Entry({ entry, drawRow, joins }: { entry: TimelineEntry; drawRow: DrawRow; joins: BubbleJoins }) {
   switch (entry.kind) {
     case "row":
-      return drawRow(entry.row);
+      return drawRow(entry.row, joins);
     case "group":
       return <WorkGroupRow entry={entry} drawRow={drawRow} />;
     case "live":
@@ -370,7 +392,7 @@ function Entry({ entry, drawRow }: { entry: TimelineEntry; drawRow: DrawRow }) {
     case "working":
       return <WorkingRow startedAt={entry.startedAt} />;
     case "thinking":
-      return <ActivityLine icon={<CircleDashed size={13} />} label="Thinking" />;
+      return <WorkLine icon={CircleDashed} label="Thinking" shine />;
   }
 }
 
@@ -380,19 +402,21 @@ function Entry({ entry, drawRow }: { entry: TimelineEntry; drawRow: DrawRow }) {
  */
 function TurnFoldRow({ entry, drawRow }: { entry: Extract<TimelineEntry, { kind: "fold" }>; drawRow: DrawRow }) {
   const [open, setOpen] = useState(false);
+  const Chevron = open ? ChevronDown : ChevronRight;
 
   return (
     <>
-      <div className="border-b border-[color-mix(in_srgb,var(--t3-border)_60%,transparent)] pt-1 pb-2">
+      <div className="group/timeline-row flex items-center border-b border-t3-border/60 pe-0.5 pt-1 pb-2">
         <button
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((value) => !value)}
-          className="flex items-center gap-1 rounded-md px-1 text-[12px] text-t3-muted tabular-nums transition-colors select-none hover:text-t3-fg"
+          className="flex cursor-pointer items-center gap-1 rounded-md px-1 text-sm leading-relaxed text-t3-muted tabular-nums transition-colors select-none hover:text-t3-fg"
         >
           <span>{entry.label}</span>
-          <ChevronRight size={12} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
+          <Chevron className="size-3.5 shrink-0" />
         </button>
+        <RowTime at={entry.at} />
       </div>
       <Entries entries={open ? entry.expanded : entry.collapsed} drawRow={drawRow} />
     </>
@@ -405,18 +429,15 @@ function WorkGroupRow({ entry, drawRow }: { entry: Extract<TimelineEntry, { kind
 
   return (
     <div className="min-w-0">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-label={entry.failed ? `${entry.summary}, tool call failed` : entry.summary}
-        onClick={() => setOpen((value) => !value)}
-        className="flex w-full min-w-0 items-center gap-1.5 rounded-md py-0.5 text-left text-[12px] text-t3-muted transition-colors hover:text-t3-fg"
-      >
-        <span className="flex size-3.5 shrink-0 items-center justify-center">{groupIcon(entry.action)}</span>
-        <span className="min-w-0 flex-1 truncate">{entry.summary}</span>
-        {entry.failed && <CircleAlert size={12} className="shrink-0 text-[var(--t3-error-foreground)]" />}
-        <ChevronRight size={12} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
-      </button>
+      <WorkLine
+        icon={groupIcon(entry.action)}
+        label={entry.summary}
+        failed={entry.failed}
+        at={entry.at}
+        open={open}
+        onToggle={() => setOpen((value) => !value)}
+        ariaLabel={entry.failed ? `${entry.summary}, tool call failed` : entry.summary}
+      />
       {open && <Steps rows={entry.rows} drawRow={drawRow} />}
     </div>
   );
@@ -424,14 +445,15 @@ function WorkGroupRow({ entry, drawRow }: { entry: Extract<TimelineEntry, { kind
 
 /**
  * The running turn's newest work as one line, T3's live activity row: the latest step, under the
- * latest thought while that step is a tool call. It opens into every step since the last message.
+ * latest thought while that step is a tool call. The whole row opens into every step since the last
+ * message; the running step's label shines instead of carrying a spinner.
  */
 function LiveWorkRow({ rows, drawRow }: { rows: readonly PanelRow[]; drawRow: DrawRow }) {
   const [open, setOpen] = useState(false);
   const latest = rows.at(-1)!.item;
   const thought = rows.findLast((row) => row.item.type === "reasoning")?.item;
   const running = IN_PROGRESS_STATUSES.has(latest.status ?? "");
-  const { icon, label } = stepLine(latest);
+  const step = stepLine(latest);
 
   return (
     <div className="min-w-0">
@@ -439,26 +461,17 @@ function LiveWorkRow({ rows, drawRow }: { rows: readonly PanelRow[]; drawRow: Dr
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="flex w-full min-w-0 flex-col items-start gap-0.5 rounded-md py-0.5 text-left text-[12px] text-t3-muted transition-colors hover:text-t3-fg"
+        className="flex w-full min-w-0 cursor-pointer flex-col items-stretch text-start"
       >
         {thought !== undefined && thought !== latest && !open && (
-          <span className="flex w-full min-w-0 items-start gap-1.5">
-            <span className="flex size-3.5 shrink-0 items-center justify-center pt-0.5">
-              <CircleDashed size={13} />
+          <span className="flex w-full min-w-0 items-start gap-1.5 text-sm leading-relaxed text-[var(--t3-secondary-label)]">
+            <span className="flex size-6 shrink-0 items-center justify-center text-[var(--t3-icon-muted)]">
+              <CircleDashed className="size-4 shrink-0" strokeWidth={2} />
             </span>
             <span className="line-clamp-3 min-w-0 flex-1 whitespace-pre-wrap">{(thought.text ?? "").trim()}</span>
           </span>
         )}
-        <span className="flex w-full min-w-0 items-center gap-1.5">
-          <span className="flex size-3.5 shrink-0 items-center justify-center">{icon}</span>
-          <span className="min-w-0 flex-1 truncate">{label}</span>
-          {running ? (
-            <LoaderCircle size={12} className="shrink-0 animate-spin" />
-          ) : (
-            failed(latest) && <CircleAlert size={12} className="shrink-0 text-[var(--t3-error-foreground)]" />
-          )}
-          <ChevronRight size={12} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
-        </span>
+        <WorkLine icon={step.icon} label={step.label} detail={step.detail} shine={running} failed={!running && failed(latest)} at={latest.completedAt ?? latest.startedAt} />
       </button>
       {open && <Steps rows={rows} drawRow={drawRow} />}
     </div>
@@ -468,7 +481,11 @@ function LiveWorkRow({ rows, drawRow }: { rows: readonly PanelRow[]; drawRow: Dr
 /** An open group's steps, each its own expandable row, in a box that scrolls past T3's 18rem. */
 function Steps({ rows, drawRow }: { rows: readonly PanelRow[]; drawRow: DrawRow }) {
   return (
-    <div className="mt-1 flex max-h-72 min-w-0 flex-col gap-1 overflow-y-auto">
+    <div
+      role="region"
+      aria-label="Tool calls"
+      className="panel-scroll flex max-h-[min(18rem,50dvh)] min-w-0 scroll-py-6 flex-col overflow-x-hidden overflow-y-auto rounded-md [scrollbar-gutter:stable]"
+    >
       {rows.map((row) => (
         <Fragment key={row.sourceItemId}>{drawRow(row)}</Fragment>
       ))}
@@ -481,55 +498,121 @@ function WorkingRow({ startedAt }: { startedAt: string | null }) {
   const elapsed = useElapsed(startedAt);
 
   return (
-    <div className="border-b border-[color-mix(in_srgb,var(--t3-border)_60%,transparent)] pt-1 pb-2">
-      <p className="px-1 text-[12px] text-t3-muted tabular-nums">{elapsed === null ? "Working..." : `Working for ${elapsed}`}</p>
+    <div className="border-b border-t3-border/60 pe-0.5 pt-1 pb-2">
+      <p className="px-1 text-sm leading-relaxed text-t3-muted tabular-nums">{elapsed === null ? "Working..." : `Working for ${elapsed}`}</p>
     </div>
   );
 }
 
-function ActivityLine({ icon, label }: { icon: ReactNode; label: string }) {
+/**
+ * One work-log line as T3 draws it (TimelineWorkEntryRow): a 24px icon slot, the label in the secondary
+ * tone (only a failure changes its colour), and the step's time on hover. With `onToggle` the line is a
+ * button that opens the row; T3 draws no chevron on work rows.
+ */
+function WorkLine({
+  icon: Icon,
+  label,
+  detail,
+  badge,
+  failed = false,
+  shine = false,
+  at,
+  open,
+  onToggle,
+  ariaLabel,
+}: {
+  icon: LucideIcon;
+  label: string;
+  /** A monospace detail after the label, e.g. the command or file. */
+  detail?: string;
+  badge?: ReactNode;
+  failed?: boolean;
+  /** Set while the step runs: the label carries T3's live shimmer. */
+  shine?: boolean;
+  at?: string | null;
+  open?: boolean;
+  onToggle?: () => void;
+  ariaLabel?: string;
+}) {
+  const hasDetail = detail !== undefined && detail !== "";
+  const tone = failed ? "text-[var(--t3-error-foreground)]" : "text-[var(--t3-secondary-label)]";
+  const line = "group/timeline-row flex min-h-6 w-full min-w-0 items-center gap-1.5 text-start text-sm leading-relaxed select-none";
+
+  const content = (
+    <>
+      <span className="flex size-6 shrink-0 items-center justify-center text-[var(--t3-icon-muted)]">
+        <Icon className="size-4 shrink-0" strokeWidth={2} />
+      </span>
+      <span className={`flex min-w-0 flex-1 items-baseline gap-1.5 transition-colors ${tone} ${onToggle !== undefined && !failed ? "group-hover/timeline-row:text-t3-fg" : ""}`}>
+        <span className={`${hasDetail ? "shrink-0" : "min-w-0 truncate"} ${shine ? "live-tool-shine" : ""}`}>{label}</span>
+        {hasDetail && <span className="min-w-0 truncate font-mono text-xs">{detail}</span>}
+      </span>
+      {badge}
+      <RowTime at={at} />
+    </>
+  );
+
+  if (onToggle === undefined) return <span className={line}>{content}</span>;
+
   return (
-    <p className="flex min-w-0 items-center gap-1.5 py-0.5 text-[12px] text-t3-muted">
-      <span className="flex size-3.5 shrink-0 items-center justify-center">{icon}</span>
-      <span className="min-w-0 truncate">{label}</span>
-    </p>
+    <button type="button" aria-expanded={open} aria-label={ariaLabel} onClick={onToggle} className={`${line} cursor-pointer rounded-md`}>
+      {content}
+    </button>
   );
 }
 
-function groupIcon(action: GroupAction): ReactNode {
+/** A row's time, shown while the row is hovered or focused. */
+function RowTime({ at }: { at: string | null | undefined }) {
+  return messageTimestamp(
+    at ?? undefined,
+    "ms-auto ps-2 text-xs text-t3-muted opacity-0 transition-opacity group-focus-within/timeline-row:opacity-100 group-hover/timeline-row:opacity-100",
+  );
+}
+
+function groupIcon(action: GroupAction): LucideIcon {
   switch (action) {
     case "command":
-      return <Terminal size={13} />;
+      return Terminal;
     case "edit":
-      return <FilePenLine size={13} />;
+      return FilePenLine;
     case "read":
-      return <FileText size={13} />;
+      return FileText;
     case "code-search":
-      return <Search size={13} />;
+      return Search;
     case "search":
-      return <Globe size={13} />;
+      return Globe;
     case "reasoning":
-      return <CircleDashed size={13} />;
+      return CircleDashed;
     default:
-      return <Wrench size={13} />;
+      return Wrench;
   }
 }
 
+/** A step's icon, verb and detail, as its own row draws them. */
+interface StepLine {
+  icon: LucideIcon;
+  label: string;
+  detail?: string;
+}
+
 /** One step's line as its own row draws it, for the live row's single line. */
-function stepLine(item: PanelItem): { icon: ReactNode; label: string } {
+function stepLine(item: PanelItem): StepLine {
   switch (item.type) {
     case "reasoning":
-      return { icon: <CircleDashed size={13} />, label: firstLine((item.text ?? "").trim()) };
+      return { icon: CircleDashed, label: firstLine((item.text ?? "").trim()) };
     case "command_execution":
-      return { icon: <Terminal size={13} />, label: `Ran ${firstLine(item.input ?? "")}` };
+      return { icon: Terminal, label: "Ran", detail: firstLine(item.input ?? "") };
     case "file_change":
-      return { icon: <FilePenLine size={13} />, label: `Edited ${item.fileName ?? ""}` };
+      return { icon: FilePenLine, label: "Edited", detail: item.fileName ?? "" };
     case "file_search":
-      return { icon: <Search size={13} />, label: `Searched files ${item.pattern ?? ""}` };
+      return { icon: Search, label: "Searched files", detail: item.pattern ?? "" };
     case "web_search":
-      return { icon: <Globe size={13} />, label: "Searched the web" };
-    default:
-      return { icon: <Wrench size={13} />, label: `Called ${item.toolName ?? ""}` };
+      return { icon: Globe, label: "Searched the web" };
+    default: {
+      const skill = skillName(item);
+
+      return skill === null ? { icon: Wrench, label: "Called", detail: item.toolName ?? "" } : { icon: Sparkles, label: "Skill", detail: skill };
+    }
   }
 }
 
@@ -537,11 +620,13 @@ function stepLine(item: PanelItem): { icon: ReactNode; label: string } {
 
 function UserMessageRow({
   item,
+  joins,
   imagePreviews,
   onLink,
   onImageOpen,
 }: {
   item: PanelItem;
+  joins: BubbleJoins | undefined;
   imagePreviews: boolean;
   onLink: LinkHandler;
   onImageOpen: (image: PreviewImage) => void;
@@ -576,13 +661,13 @@ function UserMessageRow({
         </div>
       )}
       <div
-        className="max-w-[80%] min-w-0 rounded-2xl p-3 text-[length:var(--t3-font-size-prompt)] text-[var(--t3-foreground)]"
+        className={`max-w-[80%] min-w-0 rounded-2xl p-3 text-[length:var(--t3-font-size-prompt)] text-[var(--t3-foreground)] ${joins?.above === true ? "rounded-tr-md" : ""} ${joins?.below === true ? "rounded-br-md" : ""}`}
         style={{ backgroundColor: "color-mix(in srgb, var(--t3-message-surface) var(--t3-bubble-opacity), transparent)" }}
       >
         <Markdown text={text} onLink={onLink} />
       </div>
       <div className="flex min-h-5 items-center gap-2 pe-1">
-        {queued && <span className="text-[11px] text-t3-muted">Queued</span>}
+        {queued && <span className="text-xs text-t3-muted">Queued</span>}
         <MessageMeta text={text} at={item.startedAt ?? item.completedAt} timeFirst />
       </div>
     </div>
@@ -641,7 +726,7 @@ function AssistantMessageRow({ item, onLink }: { item: PanelItem; onLink: LinkHa
   const text = item.text ?? "";
 
   return (
-    <div className="group/msg min-w-0 px-1 py-0.5 text-[length:var(--t3-font-size-prompt)] leading-relaxed text-[color-mix(in_oklab,var(--t3-foreground)_90%,transparent)]">
+    <div className="group/msg min-w-0 px-1 py-0.5 text-[length:var(--t3-font-size-prompt)] leading-relaxed text-[var(--t3-message-foreground)]">
       <Markdown text={text} onLink={onLink} />
       <div className="flex min-h-5 items-center">
         <MessageMeta text={text} at={item.completedAt ?? item.startedAt} />
@@ -655,7 +740,7 @@ function MessageMeta({ text, at, timeFirst = false }: { text: string; at: string
   const time = messageTimestamp(at);
 
   return (
-    <div className="flex items-center gap-1 text-[11px] text-t3-muted opacity-0 transition-opacity duration-200 focus-within:opacity-100 group-hover/msg:opacity-100">
+    <div className="flex items-center gap-1 text-xs text-t3-muted tabular-nums opacity-0 transition-opacity duration-200 focus-within:opacity-100 group-hover/msg:opacity-100">
       {timeFirst && time}
       <CopyButton text={text} />
       {!timeFirst && time}
@@ -664,26 +749,14 @@ function MessageMeta({ text, at, timeFirst = false }: { text: string; at: string
 }
 
 function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<number | undefined>(undefined);
-
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const { copied, copy } = useCopied();
 
   return (
     <button
       type="button"
       title="Copy message"
       aria-label="Copy message"
-      onClick={() => {
-        void navigator.clipboard
-          .writeText(text)
-          .then(() => {
-            setCopied(true);
-            window.clearTimeout(timer.current);
-            timer.current = window.setTimeout(() => setCopied(false), 1200);
-          })
-          .catch(() => undefined);
-      }}
+      onClick={() => copy(text)}
       className="flex size-5 shrink-0 items-center justify-center rounded text-t3-muted transition-colors hover:text-t3-fg"
     >
       {copied ? <Check size={12} className="text-[var(--t3-primary)]" /> : <Copy size={12} />}
@@ -692,7 +765,7 @@ function CopyButton({ text }: { text: string }) {
 }
 
 /** T3's `formatDayAwareTimestamp` and `formatChatTimestampTooltip` for one item. */
-function messageTimestamp(iso: string | undefined): ReactNode {
+function messageTimestamp(iso: string | undefined, className = ""): ReactNode {
   if (iso === undefined) return null;
   const date = new Date(iso);
 
@@ -706,7 +779,7 @@ function messageTimestamp(iso: string | undefined): ReactNode {
   const title = `${time}, ${day}${ordinal(day)} ${MONTH_FORMAT.format(date)} ${date.getFullYear()}`;
 
   return (
-    <span title={title} className="shrink-0 tabular-nums">
+    <span title={title} className={`shrink-0 tabular-nums ${className}`}>
       {label}
     </span>
   );
@@ -736,54 +809,63 @@ function ordinal(day: number): string {
 
 // ---------------------------------------------------------------- expandable rows
 
-/** A row that opens on click. `detail` is the one-line summary; `children` is what it opens into. */
+/** Under a work line: indented past its icon slot, as T3 indents a step's details. */
+const details = "ms-7 mt-1 mb-1.5 flex min-w-0 flex-col gap-1.5";
+
+/** A work row that opens on click. `detail` is the one-line summary; `children` is what it opens into. */
 function Expandable({
   icon,
   label,
   detail,
   badge,
+  failed = false,
+  shine = false,
+  at,
+  open,
+  onToggle,
   children,
 }: {
-  icon: ReactNode;
+  icon: LucideIcon;
   label: string;
   detail?: string;
   badge?: ReactNode;
+  failed?: boolean;
+  shine?: boolean;
+  at: string | undefined;
+  open: boolean;
+  onToggle: () => void;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
-
   return (
     <div className="min-w-0">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        className="flex w-full min-w-0 items-center gap-1.5 rounded-md py-0.5 text-left text-[12px] text-t3-muted transition-colors hover:text-t3-fg"
-      >
-        <span className="flex size-3.5 shrink-0 items-center justify-center">{icon}</span>
-        <span className="shrink-0">{label}</span>
-        {detail !== undefined && detail !== "" && <span className={`min-w-0 flex-1 truncate ${mono} text-[11px]`}>{detail}</span>}
-        {badge}
-        <ChevronRight size={12} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
-      </button>
-      {open && <div className="mt-1 min-w-0">{children}</div>}
+      <WorkLine icon={icon} label={label} detail={detail} badge={badge} failed={failed} shine={shine} at={at} open={open} onToggle={onToggle} />
+      {open && <div className={details}>{children}</div>}
     </div>
   );
 }
 
+/** Expandable with its own open state, for rows whose body needs nothing loaded. */
+function SimpleExpandable(props: Omit<Parameters<typeof Expandable>[0], "open" | "onToggle">) {
+  const [open, setOpen] = useState(false);
+
+  return <Expandable {...props} open={open} onToggle={() => setOpen((value) => !value)} />;
+}
+
 function CodeBlock({ text }: { text: string }) {
   return (
-    <pre className={`max-h-64 overflow-auto rounded-lg border border-[color-mix(in_srgb,var(--t3-border)_100%,transparent)] bg-[var(--t3-code-background)] p-2 ${mono} whitespace-pre-wrap select-text`}>
+    <pre className="max-h-40 overflow-auto rounded-md border border-t3-border/70 bg-t3-code/80 px-2 py-1 font-mono text-xs leading-5 whitespace-pre-wrap select-text">
       {text}
     </pre>
   );
 }
 
+const itemTime = (item: PanelItem) => item.completedAt ?? item.startedAt;
+
 function ReasoningRow({ item }: { item: PanelItem }) {
   return (
-    <Expandable icon={<CircleDashed size={13} />} label={item.title ?? "Thought"}>
-      <p className="max-h-64 overflow-auto text-[12px] leading-relaxed whitespace-pre-wrap text-t3-muted">{item.text ?? ""}</p>
-    </Expandable>
+    <SimpleExpandable icon={CircleDashed} label={item.title ?? "Thought"} at={itemTime(item)}>
+      <p className="max-h-40 overflow-auto text-xs leading-5 whitespace-pre-wrap text-t3-muted select-text">{item.text ?? ""}</p>
+    </SimpleExpandable>
   );
 }
 
@@ -814,52 +896,34 @@ function CommandRow({ item, streaming, connection }: { item: PanelItem; streamin
   const [open, setOpen] = useState(false);
   const running = IN_PROGRESS_STATUSES.has(item.status ?? "");
   const live = useCommandOutput(item, open, streaming, connection);
-  const input = firstLine(item.input ?? "");
   const output = live.output;
   const shown = output !== null && output !== "";
   const exitCode = item.exitCode ?? null;
-  const failed = item.status === "failed";
-
-  const badge = running ? (
-    <LoaderCircle size={12} className="shrink-0 animate-spin" />
-  ) : exitCode === null ? (
-    failed && <CircleAlert size={12} className="shrink-0 text-[var(--t3-error-foreground)]" />
-  ) : (
-    <span className={`shrink-0 text-[11px] tabular-nums ${exitCode === 0 ? "text-[var(--t3-success-foreground)]" : "text-[var(--t3-error-foreground)]"}`}>{exitCode}</span>
-  );
 
   return (
-    <div className="min-w-0">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        className="flex w-full min-w-0 items-center gap-1.5 rounded-md py-0.5 text-left text-[12px] text-t3-muted transition-colors hover:text-t3-fg"
-      >
-        <span className="flex size-3.5 shrink-0 items-center justify-center">
-          <Terminal size={13} />
-        </span>
-        <span className="shrink-0">Ran</span>
-        <span className={`min-w-0 flex-1 truncate ${mono} text-[11px]`}>{input}</span>
-        {badge}
-        <ChevronRight size={12} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
-      </button>
-      {open && (
-        <div className="mt-1 flex min-w-0 flex-col gap-1.5">
-          <CodeBlock text={`$ ${item.input ?? ""}`} />
-          {live.error !== null ? (
-            <p className="text-[11px] text-t3-muted">Could not load the output: {live.error}</p>
-          ) : !shown ? (
-            running ? null : <p className="text-[11px] text-t3-muted">No output</p>
-          ) : (
-            <>
-              {live.truncated && <p className="text-[11px] text-t3-muted">Earlier output not shown</p>}
-              <CodeBlock text={output} />
-            </>
-          )}
-        </div>
+    <Expandable
+      icon={Terminal}
+      label="Ran"
+      detail={firstLine(item.input ?? "")}
+      failed={!running && failed(item)}
+      shine={running}
+      badge={exitCode !== null && exitCode !== 0 && <span className="shrink-0 text-xs text-[var(--t3-error-foreground)] tabular-nums">exit {exitCode}</span>}
+      at={itemTime(item)}
+      open={open}
+      onToggle={() => setOpen((value) => !value)}
+    >
+      <CodeBlock text={`$ ${item.input ?? ""}`} />
+      {live.error !== null ? (
+        <p className="text-xs text-t3-muted">Could not load the output: {live.error}</p>
+      ) : !shown ? (
+        running ? null : <p className="text-xs text-t3-muted">No output</p>
+      ) : (
+        <>
+          {live.truncated && <p className="text-xs text-t3-muted">Earlier output not shown</p>}
+          <CodeBlock text={output} />
+        </>
       )}
-    </div>
+    </Expandable>
   );
 }
 
@@ -893,20 +957,36 @@ function ToolRow({ item }: { item: PanelItem }) {
   const output = (full ?? item).output ?? null;
   const input = item.toolInput;
   const skill = skillName(item);
+  const running = IN_PROGRESS_STATUSES.has(item.status ?? "");
 
   return (
     <Expandable
-      icon={skill !== null ? <Sparkles size={13} /> : <Wrench size={13} />}
+      icon={skill !== null ? Sparkles : Wrench}
       label={skill !== null ? "Skill" : "Called"}
       detail={skill ?? item.toolName ?? item.title ?? ""}
+      failed={!running && failed(item)}
+      shine={running}
+      at={itemTime(item)}
+      open={open}
+      onToggle={() => setOpen((value) => !value)}
     >
       {input !== undefined && <CodeBlock text={input} />}
       {error !== null ? (
-        <p className="text-[11px] text-t3-muted">Could not load the output: {error}</p>
+        <p className="text-xs text-t3-muted">Could not load the output: {error}</p>
       ) : output !== null ? (
         <CodeBlock text={output} />
       ) : null}
     </Expandable>
+  );
+}
+
+/** T3's diff counts: additions and deletions in its diff colours. */
+function DiffCounts({ additions, deletions }: { additions: number; deletions: number }) {
+  return (
+    <span className="shrink-0 font-mono text-xs tabular-nums">
+      <span className="text-[var(--t3-diff-addition)]">+{additions}</span>{" "}
+      <span className="text-[var(--t3-diff-deletion)]">−{deletions}</span>
+    </span>
   );
 }
 
@@ -916,31 +996,24 @@ function FileChangeRow({ item }: { item: PanelItem }) {
   const deletions = item.deletions ?? null;
 
   return (
-    <Expandable
-      icon={<FilePenLine size={13} />}
+    <SimpleExpandable
+      icon={FilePenLine}
       label="Edited"
       detail={String(item.fileName ?? "")}
-      badge={
-        additions === null && deletions === null ? undefined : (
-          <span className="shrink-0 text-[11px] tabular-nums">
-            <span className="text-[var(--t3-success-foreground)]">+{additions ?? 0}</span>{" "}
-            <span className="text-[var(--t3-error-foreground)]">−{deletions ?? 0}</span>
-          </span>
-        )
-      }
+      failed={failed(item)}
+      at={itemTime(item)}
+      badge={additions === null && deletions === null ? undefined : <DiffCounts additions={additions ?? 0} deletions={deletions ?? 0} />}
     >
-      <div className="flex flex-col gap-1 text-[11px] text-t3-muted">
+      <div className="flex flex-col gap-0.5 text-xs leading-5 text-t3-muted">
         {changes.length === 0 && <p>No file details</p>}
         {changes.map((change, index) => (
           <p key={index} className="flex min-w-0 gap-2">
             <span className="min-w-0 flex-1 truncate font-mono">{change.path ?? change.fileName ?? ""}</span>
-            <span className="shrink-0 tabular-nums">
-              +{change.additions ?? 0} −{change.deletions ?? 0}
-            </span>
+            <DiffCounts additions={change.additions ?? 0} deletions={change.deletions ?? 0} />
           </p>
         ))}
       </div>
-    </Expandable>
+    </SimpleExpandable>
   );
 }
 
@@ -948,8 +1021,8 @@ function FileSearchRow({ item }: { item: PanelItem }) {
   const results = item.results ?? [];
 
   return (
-    <Expandable icon={<Search size={13} />} label="Searched files" detail={String(item.pattern ?? "")}>
-      <div className="flex max-h-64 flex-col gap-0.5 overflow-auto font-mono text-[11px] text-t3-muted">
+    <SimpleExpandable icon={Search} label="Searched files" detail={String(item.pattern ?? "")} at={itemTime(item)}>
+      <div className="flex max-h-40 flex-col overflow-auto font-mono text-xs leading-5 text-t3-muted select-text">
         {results.length === 0 && <p>No matches</p>}
         {results.map((path, index) => (
           <p key={index} className="truncate">
@@ -957,20 +1030,12 @@ function FileSearchRow({ item }: { item: PanelItem }) {
           </p>
         ))}
       </div>
-    </Expandable>
+    </SimpleExpandable>
   );
 }
 
 function WebSearchRow({ item }: { item: PanelItem }) {
-  const patterns = (item.patterns ?? []).join(" · ");
-
-  return (
-    <div className="flex min-w-0 items-center gap-1.5 py-0.5 text-[12px] text-t3-muted">
-      <Globe size={13} className="shrink-0" />
-      <span className="shrink-0">Searched the web</span>
-      <span className="min-w-0 flex-1 truncate text-[11px]">{patterns}</span>
-    </div>
-  );
+  return <WorkLine icon={Globe} label="Searched the web" detail={(item.patterns ?? []).join(" · ")} at={itemTime(item)} />;
 }
 
 // ---------------------------------------------------------------- static rows
@@ -1058,9 +1123,11 @@ function latestImplementablePlan(view: PanelView): { sourceItemId: string; planI
 
 function ErrorRow({ item }: { item: PanelItem }) {
   return (
-    <div className="flex min-w-0 items-start gap-1.5 py-0.5 text-[12px] text-[var(--t3-error-foreground)]">
-      <CircleAlert size={13} className="mt-0.5 shrink-0" />
-      <span className="min-w-0 whitespace-pre-wrap">{item.failure?.message ?? item.title ?? "The turn failed"}</span>
+    <div className="flex min-w-0 items-start gap-1.5 text-sm leading-relaxed text-[var(--t3-error-foreground)]">
+      <span className="flex size-6 shrink-0 items-center justify-center">
+        <CircleAlert className="size-4 shrink-0" strokeWidth={2} />
+      </span>
+      <span className="min-w-0 py-px whitespace-pre-wrap select-text">{item.failure?.message ?? item.title ?? "The turn failed"}</span>
     </div>
   );
 }
@@ -1074,22 +1141,11 @@ function NoticeRow({ item }: { item: PanelItem }) {
 function SubagentRow({ item }: { item: PanelItem }) {
   const detail = item.progress === undefined || item.progress === "" ? item.status ?? "" : item.progress;
 
-  return (
-    <p className="flex min-w-0 items-center gap-1.5 py-0.5 text-[12px] text-t3-muted">
-      <CircleDashed size={13} className="shrink-0" />
-      <span className="shrink-0">Subagent</span>
-      <span className="min-w-0 flex-1 truncate text-[11px]">{detail}</span>
-    </p>
-  );
+  return <WorkLine icon={CircleDashed} label="Subagent" detail={detail} shine={IN_PROGRESS_STATUSES.has(item.status ?? "")} at={itemTime(item)} />;
 }
 
 function MutedLine({ text }: { text: string }) {
-  return (
-    <p className="flex items-center gap-1.5 py-0.5 text-[12px] text-t3-muted">
-      <CircleHelp size={13} className="shrink-0" />
-      {text}
-    </p>
-  );
+  return <WorkLine icon={CircleHelp} label={text} />;
 }
 
 function firstLine(text: string): string {
