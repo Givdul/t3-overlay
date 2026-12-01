@@ -1,5 +1,6 @@
+import { Check, Copy, WrapText } from "lucide-react";
 import { marked } from "marked";
-import { createElement, type ReactNode } from "react";
+import { createElement, Fragment, useState, type ReactNode } from "react";
 import { refractor } from "refractor/core";
 import bash from "refractor/bash";
 import css from "refractor/css";
@@ -16,6 +17,7 @@ import sql from "refractor/sql";
 import tsx from "refractor/tsx";
 import typescript from "refractor/typescript";
 import yaml from "refractor/yaml";
+import { useCopied } from "./useCopied";
 
 // Markdown through marked's lexer, walked into React elements. T3's own renderer never lets page HTML
 // through, and neither does this one: `html` tokens render as the text they are, and only http(s) links
@@ -95,24 +97,15 @@ function block(token: MdToken, key: number, onLink: LinkHandler): ReactNode {
       return createElement(`h${depth}`, { key }, inline(token.tokens, onLink));
     }
 
-    case "code": {
-      const language = fenceLanguage(token.lang);
-      const text = token.text ?? "";
-
-      return (
-        <pre key={key}>
-          <code>{language === null ? text : refractor.highlight(text, language).children.map((node, index) => hast(node, index))}</code>
-        </pre>
-      );
-    }
+    case "code":
+      return <CodeFence key={key} text={token.text ?? ""} lang={token.lang} />;
 
     case "blockquote":
       return <blockquote key={key}>{(token.tokens ?? []).map((child, index) => block(child, index, onLink))}</blockquote>;
     case "list": {
       const items = (token.items ?? []).map((item, index) => (
-        <li key={index} className={item.task === true ? "list-none" : undefined}>
-          {item.task === true && <input type="checkbox" checked={item.checked === true} readOnly className="me-2 align-middle" />}
-          {(item.tokens ?? []).map((child, childIndex) => block(child, childIndex, onLink))}
+        <li key={index} className={item.task === true ? "task-list-item" : undefined}>
+          {item.task === true ? taskItem(item, onLink) : (item.tokens ?? []).map((child, childIndex) => block(child, childIndex, onLink))}
         </li>
       ));
 
@@ -161,6 +154,68 @@ function block(token: MdToken, key: number, onLink: LinkHandler): ReactNode {
     default:
       return token.tokens === undefined ? <p key={key}>{token.text ?? token.raw ?? ""}</p> : <p key={key}>{inline(token.tokens, onLink)}</p>;
   }
+}
+
+/**
+ * A task item's body: marked leads it with a `checkbox` token, drawn here as the box itself, set on the
+ * line of the item's first paragraph so the box and its text read as one line.
+ */
+function taskItem(item: MdToken, onLink: LinkHandler): ReactNode {
+  const box = <input type="checkbox" checked={item.checked === true} readOnly />;
+  const children = (item.tokens ?? []).filter((child) => child.type !== "checkbox");
+  const [lead, ...rest] = children;
+
+  if (lead?.type !== "text" && lead?.type !== "paragraph") {
+    return [<Fragment key="box">{box}</Fragment>, ...children.map((child, index) => block(child, index, onLink))];
+  }
+
+  return [
+    <p key="lead">
+      {box}
+      {lead.tokens === undefined ? lead.text ?? "" : inline(lead.tokens.filter((child) => child.type !== "checkbox"), onLink)}
+    </p>,
+    ...rest.map((child, index) => block(child, index + 1, onLink)),
+  ];
+}
+
+const fenceButton =
+  "flex size-6 items-center justify-center rounded-md text-t3-muted transition-colors hover:bg-t3-accent hover:text-t3-fg aria-pressed:text-t3-fg";
+
+/**
+ * A fenced block as T3 draws one (ChatMarkdownCodeBlock): its language over the code, with buttons to
+ * wrap long lines and copy the code.
+ */
+function CodeFence({ text, lang }: { text: string; lang: string | undefined }) {
+  const [wrapped, setWrapped] = useState(false);
+  const { copied, copy } = useCopied();
+  const language = fenceLanguage(lang);
+  const label = fenceLabel(lang);
+
+  return (
+    <div className="chat-markdown-codeblock" data-language={label} data-wrap={wrapped}>
+      <div className="flex items-center justify-between gap-2 pt-1.5 pr-1.5 pb-0 pl-3 select-none">
+        <span className="min-w-0 truncate font-mono text-[length:var(--t3-text-2xs)] text-t3-muted">{label}</span>
+        <div className="flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            title={wrapped ? "Disable word wrap" : "Enable word wrap"}
+            aria-label="Word wrap"
+            aria-pressed={wrapped}
+            onClick={() => setWrapped((value) => !value)}
+            className={fenceButton}
+          >
+            <WrapText className="size-3" />
+          </button>
+          <button type="button" title="Copy code" aria-label="Copy code" onClick={() => copy(text)} className={fenceButton}>
+            {copied ? <Check className="size-3 text-[var(--t3-success-foreground)]" /> : <Copy className="size-3" />}
+          </button>
+        </div>
+      </div>
+      <pre className="select-text">
+        <code>{language === null ? text : refractor.highlight(text, language).children.map((node, index) => hast(node, index))}</code>
+      </pre>
+    </div>
+  );
 }
 
 function inline(tokens: MdToken[] | undefined, onLink: LinkHandler): ReactNode[] {
@@ -227,11 +282,16 @@ function inlineToken(token: MdToken, key: number, onLink: LinkHandler): ReactNod
   }
 }
 
+/** The fence's language as written, or "text" for a bare fence. */
+function fenceLabel(lang: string | undefined): string {
+  return (lang ?? "").trim().split(/\s+/, 1)[0]?.toLowerCase() || "text";
+}
+
 /** The fence's language when a grammar is registered for it; ```` ```ts title=x ```` names `ts`. */
 function fenceLanguage(lang: string | undefined): string | null {
-  const name = (lang ?? "").trim().split(/\s+/, 1)[0]?.toLowerCase() ?? "";
+  const name = fenceLabel(lang);
 
-  return name !== "" && refractor.registered(name) ? name : null;
+  return refractor.registered(name) ? name : null;
 }
 
 /** One refractor node: token spans with their class names, and the code's own text. */

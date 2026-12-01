@@ -10,11 +10,11 @@ import { formatDuration } from "./useElapsed";
 export type TimelineEntry =
   | { kind: "row"; key: string; row: PanelRow }
   /** Consecutive work of one run under one summary, e.g. "Ran 3 commands and read 2 files". */
-  | { kind: "group"; key: string; summary: string; action: GroupAction; failed: boolean; rows: PanelRow[] }
+  | { kind: "group"; key: string; summary: string; action: GroupAction; failed: boolean; at: string | null; rows: PanelRow[] }
   /** The active run's newest work, drawn as its latest step. */
   | { kind: "live"; key: string; rows: PanelRow[] }
   /** A settled turn's work behind "Worked for …"; `collapsed` is what stays visible while it is shut. */
-  | { kind: "fold"; key: string; label: string; collapsed: TimelineEntry[]; expanded: TimelineEntry[] }
+  | { kind: "fold"; key: string; label: string; at: string | null; collapsed: TimelineEntry[]; expanded: TimelineEntry[] }
   | { kind: "working"; key: string; startedAt: string | null }
   | { kind: "thinking"; key: string };
 
@@ -186,6 +186,7 @@ function segmentEntries(
       kind: "fold",
       key: `fold:${segment[0]!.sourceItemId}`,
       label: first ? turnLabel(fold.run, segment) : continuedLabel(steer, segment),
+      at: lastEnd(segment),
       collapsed: groupEntries(
         segment.filter((row) => !hidden(row)),
         live,
@@ -235,7 +236,10 @@ function elapsed(start: string | null, end: string | null): number | null {
   return Number.isFinite(ms) && ms >= 0 ? ms : null;
 }
 
-/** Consecutive work of one run becomes one group; a single step keeps its own row. */
+/**
+ * Consecutive work of one run becomes one group; a single step keeps its own row and label. Only work
+ * types chunk, so an error, notice, todo list or compaction always breaks a group.
+ */
 function groupEntries(rows: readonly PanelRow[], live: Set<string>, itemized: boolean): TimelineEntry[] {
   const entries: TimelineEntry[] = [];
 
@@ -264,6 +268,7 @@ function groupEntries(rows: readonly PanelRow[], live: Set<string>, itemized: bo
         summary: summarize(items),
         action: groupAction(items),
         failed: latestTool !== undefined && failed(latestTool),
+        at: lastEnd(chunk),
         rows: chunk,
       });
     }
