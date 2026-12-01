@@ -174,7 +174,12 @@ function renumber(rows: PanelView["rows"]): PanelView["rows"] {
 
 function applyRun(state: PanelState, view: PanelView, payload: PanelEventPayload): PanelState {
   if (payload.id === undefined) return state;
-  const run: PanelRun = { id: payload.id, status: payload.status ?? "" };
+  const run: PanelRun = {
+    id: payload.id,
+    status: payload.status ?? "",
+    startedAt: payload.startedAt ?? null,
+    completedAt: payload.completedAt ?? null,
+  };
   const runs = upsertBy(view.runs, run, (candidate) => candidate.id === run.id);
   // A queued message becomes a turn item when its run starts; until then it is drawn from the queue.
   const queued = run.status === "queued" ? view.queued : view.queued.filter((message) => message.runId !== run.id);

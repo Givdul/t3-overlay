@@ -90,6 +90,8 @@ interface WireDetail {
 interface WireRun {
   runId: string;
   status: string;
+  startedAt: string | null;
+  completedAt: string | null;
 }
 
 interface WireItem {
@@ -665,7 +667,12 @@ export function startRemote(options: RemoteOptions): Remote {
       runtimeMode: null,
       interactionMode: null,
     };
-    current.runs = result.recentRuns.map((run) => ({ id: run.runId, status: run.status }));
+    current.runs = result.recentRuns.map((run) => ({
+      id: run.runId,
+      status: run.status,
+      startedAt: run.startedAt,
+      completedAt: run.completedAt,
+    }));
     current.activeRunId = detail.activeRunId;
     current.pendingRequestCount = detail.pendingRequestCount;
 

@@ -216,6 +216,8 @@ interface WireThread {
 interface WireRun {
   id?: string;
   status?: string;
+  startedAt?: string | null;
+  completedAt?: string | null;
   userMessageId?: string;
   queuePosition?: number | null;
 }
@@ -1342,7 +1344,11 @@ export function trimView(
 
   if (thread?.id === undefined || thread.projectId === undefined) return null;
 
-  const runs: PanelRun[] = (raw.runs ?? []).flatMap((run) => (run.id === undefined ? [] : [{ id: run.id, status: run.status ?? "" }]));
+  const runs: PanelRun[] = (raw.runs ?? []).flatMap((run) =>
+    run.id === undefined
+      ? []
+      : [{ id: run.id, status: run.status ?? "", startedAt: run.startedAt ?? null, completedAt: run.completedAt ?? null }],
+  );
 
   const attempts: PanelAttempt[] = (raw.attempts ?? []).flatMap((attempt) =>
     attempt.runId === undefined || attempt.rootNodeId === undefined
@@ -1469,6 +1475,10 @@ function trimEventPayload(type: string, payload: WireEventPayload | undefined): 
   if (payload.runId !== undefined) trimmed.runId = payload.runId;
 
   if (payload.rootNodeId !== undefined) trimmed.rootNodeId = payload.rootNodeId;
+
+  if (payload.startedAt !== undefined) trimmed.startedAt = payload.startedAt;
+
+  if (payload.completedAt !== undefined) trimmed.completedAt = payload.completedAt;
 
   if (payload.responseCapability !== undefined) trimmed.responseCapability = { type: payload.responseCapability.type ?? "" };
 
