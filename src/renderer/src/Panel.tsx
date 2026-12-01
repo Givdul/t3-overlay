@@ -33,7 +33,6 @@ export function Panel({ state, style }: { state: OverlayState; style: CSSPropert
   const targetKey = target === null ? "none" : thread === null ? NEW_THREAD : threadKey(thread);
   const threadId = thread?.threadId ?? null;
   const [panel, dispatch] = useReducer(applyPanelMessage, targetKey, initialState);
-  const draft = useNewThreadDraft(draftOpen);
 
   // The draft can start its thread on this PC or on a linked machine that answers.
   const draftMachines: MachineChoice[] = [
@@ -42,6 +41,11 @@ export function Panel({ state, style }: { state: OverlayState; style: CSSPropert
       .filter((machine) => machine.reachable && machine.environmentId !== state.localEnvironmentId)
       .map((machine) => ({ environmentId: machine.environmentId, label: machine.label })),
   ];
+
+  const draft = useNewThreadDraft(
+    draftOpen,
+    draftMachines.flatMap((machine) => (machine.environmentId === null ? [] : [machine.environmentId])),
+  );
 
   const remoteDraft = draftOpen && draft.info?.remote === true;
   const [composerOpen, setComposerOpen] = useState(false);
@@ -360,7 +364,7 @@ export function Panel({ state, style }: { state: OverlayState; style: CSSPropert
           }
           statusLabel={statusLabel}
           title={titleInCard ? title : null}
-          threadKey={targetKey}
+          threadKey={draftOpen ? `${NEW_THREAD}:${draft.machine ?? "local"}` : targetKey}
           attachmentUploads={remoteDraft ? null : draftOpen ? (draft.info?.attachmentUploads ?? null) : (view?.attachmentUploads ?? null)}
           voiceTranscription={draftOpen ? draft.info?.voiceTranscription === true : view?.voiceTranscription === true}
           modelSelection={draftOpen ? draft.model : (view?.thread.modelSelection ?? null)}

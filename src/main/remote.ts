@@ -277,10 +277,11 @@ interface OpenThread {
   approval: boolean;
 }
 
-/** One poll loop: its timer, and whether a read is in flight. */
+/** One poll loop: its timer, whether a read is in flight, and whether another run was requested mid-flight. */
 interface Loop {
   timer: NodeJS.Timeout | null;
   running: boolean;
+  rerun: boolean;
 }
 
 export function startRemote(options: RemoteOptions): Remote {
@@ -295,13 +296,19 @@ export function startRemote(options: RemoteOptions): Remote {
   let visible = true;
   let stopped = false;
   // The sidebar's lists and the open thread poll apart: a slow machine's list never delays a reply.
-  const listLoop: Loop = { timer: null, running: false };
-  const openLoop: Loop = { timer: null, running: false };
+  const listLoop: Loop = { timer: null, running: false, rerun: false };
+  const openLoop: Loop = { timer: null, running: false, rerun: false };
   let linksAt = 0;
   let published = "";
 
   function schedule(loop: Loop, run: () => Promise<void>, delayMs: number) {
     if (stopped || !visible) return;
+
+    if (loop.running) {
+      if (delayMs === 0) loop.rerun = true;
+
+      return;
+    }
 
     if (loop.timer !== null) clearTimeout(loop.timer);
     loop.timer = setTimeout(() => void run(), delayMs);
@@ -310,6 +317,7 @@ export function startRemote(options: RemoteOptions): Remote {
   function cancel(loop: Loop) {
     if (loop.timer !== null) clearTimeout(loop.timer);
     loop.timer = null;
+    loop.rerun = false;
   }
 
   const scheduleList = (delayMs: number) => schedule(listLoop, pollList, delayMs);
@@ -340,6 +348,7 @@ export function startRemote(options: RemoteOptions): Remote {
     }
 
     listLoop.running = true;
+    listLoop.rerun = false;
 
     try {
       await readLinks();
@@ -350,7 +359,9 @@ export function startRemote(options: RemoteOptions): Remote {
       listLoop.running = false;
     }
 
-    scheduleList(IDLE_MS);
+    const rerunList = listLoop.rerun;
+    listLoop.rerun = false;
+    scheduleList(rerunList ? 0 : IDLE_MS);
   }
 
   async function pollOpen() {
@@ -359,12 +370,13 @@ export function startRemote(options: RemoteOptions): Remote {
     if (stopped || !visible || open === null) return;
 
     if (openLoop.running) {
-      scheduleOpen(ACTIVE_MS);
+      openLoop.rerun = true;
 
       return;
     }
 
     openLoop.running = true;
+    openLoop.rerun = false;
     let active = false;
 
     try {
@@ -373,7 +385,10 @@ export function startRemote(options: RemoteOptions): Remote {
       openLoop.running = false;
     }
 
-    if (open !== null) scheduleOpen(active ? ACTIVE_MS : IDLE_MS);
+    const rerunOpen = openLoop.rerun;
+    openLoop.rerun = false;
+
+    if (open !== null) scheduleOpen(rerunOpen ? 0 : active ? ACTIVE_MS : IDLE_MS);
   }
 
   /** Every links read probes each machine, so it runs on start, after a failure and once a minute. */
@@ -417,7 +432,7 @@ export function startRemote(options: RemoteOptions): Remote {
         try {
           const rows = await listThreads(machine);
 
-          if (stopped || !machines.has(machine.environmentId)) return;
+          if (stopped || machines.get(machine.environmentId)?.reachable !== true) return;
           rowsByMachine.set(machine.environmentId, rows);
         } catch (error) {
           // A machine that failed shows no rows until it answers again, as it did before this read.
@@ -880,6 +895,8 @@ export function startRemote(options: RemoteOptions): Remote {
   }
 
   async function launch(input: RemoteLaunch): Promise<PanelCreateReply> {
+    if (input.attachments.length > 0) return refuse("Attachments are not available on another machine");
+
     const text = input.text.trim();
 
     if (text === "") return refuse("Write a message first");

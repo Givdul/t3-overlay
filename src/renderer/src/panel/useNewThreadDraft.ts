@@ -48,15 +48,18 @@ export function useDraftFocus(ready: boolean, handle: RefObject<{ focus(): void 
   }, [ready, handle]);
 }
 
-export function useNewThreadDraft(active: boolean): NewThreadDraft {
+export function useNewThreadDraft(active: boolean, reachableMachineIds: string[] = []): NewThreadDraft {
   const [info, setInfo] = useState<PanelDraft | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [machine, setMachine] = useState<string | null>(null);
+  const [selectedMachine, setMachine] = useState<string | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [picked, setPicked] = useState<PanelModelSelection | null>(null);
   const [pickedRuntimeMode, setPickedRuntimeMode] = useState<string | null>(null);
   const [planMode, setPlanMode] = useState(false);
   const [attempt, setAttempt] = useState(0);
+
+  // If the selected remote machine drops offline while the draft is open, fall back to This PC.
+  const machine = selectedMachine !== null && reachableMachineIds.includes(selectedMachine) ? selectedMachine : null;
 
   // A draft opened again starts on this PC, as its first draft did.
   useEffect(() => {
