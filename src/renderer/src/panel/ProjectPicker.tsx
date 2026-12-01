@@ -29,7 +29,7 @@ export function ProjectPicker({ projects, current, onSelect }: ProjectPickerProp
         data-open={open}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => setOpen((value) => !value)}
-        className="flex h-6 min-w-0 items-center gap-1 rounded-[var(--t3-control-radius)] px-1.5 text-xs whitespace-nowrap text-t3-muted outline-none hover:bg-t3-accent hover:text-t3-fg data-[open=true]:bg-t3-accent data-[open=true]:text-t3-fg"
+        className="flex h-6 min-w-0 items-center gap-1 rounded-[var(--t3-control-radius)] px-1.5 text-xs whitespace-nowrap text-t3-muted hover:bg-t3-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--t3-primary)]/70 hover:text-t3-fg data-[open=true]:bg-t3-accent data-[open=true]:text-t3-fg"
       >
         <ProjectMark project={current} size={12} />
         <span className="min-w-0 truncate">{current === null ? "Choose a project" : projectName(current)}</span>
@@ -56,7 +56,7 @@ export function ProjectPicker({ projects, current, onSelect }: ProjectPickerProp
                     onSelect(project);
                     setOpen(false);
                   }}
-                  className="flex min-h-8 w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-sm text-t3-fg outline-none hover:bg-[color-mix(in_srgb,var(--t3-foreground)_9%,transparent)]"
+                  className="flex min-h-8 w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-sm text-t3-fg hover:bg-[color-mix(in_srgb,var(--t3-foreground)_9%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--t3-primary)]/70"
                 >
                   <ProjectMark project={project} size={16} />
                   <span className="min-w-0 flex-1 truncate">{projectName(project)}</span>

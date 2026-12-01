@@ -117,10 +117,10 @@ export function ModelPicker({ catalog, current, traits, open, onOpenChange, onPi
         data-open={open}
         onMouseDown={(event) => event.preventDefault()}
         onClick={toggle}
-        className="group/model-trigger flex h-7 min-w-0 items-center gap-1.5 rounded-[var(--t3-control-radius)] px-2 text-sm font-medium whitespace-nowrap text-[color-mix(in_srgb,var(--t3-foreground)_80%,transparent)] outline-none hover:bg-t3-accent hover:text-t3-fg data-[open=true]:bg-t3-accent data-[open=true]:text-t3-fg"
+        className="group/model-trigger flex h-7 min-w-0 items-center gap-1.5 rounded-[var(--t3-control-radius)] px-2 text-sm font-medium whitespace-nowrap text-[color-mix(in_srgb,var(--t3-foreground)_80%,transparent)] hover:bg-t3-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--t3-primary)]/70 hover:text-t3-fg data-[open=true]:bg-t3-accent data-[open=true]:text-t3-fg"
       >
         <ProviderIcon driver={provider?.driver} name={provider?.displayName ?? current.instanceId} />
-        <span className="min-w-0 truncate">{modelLabel}</span>
+        <span className="max-w-56 min-w-0 truncate">{modelLabel}</span>
         {traits && <EffortSuffix descriptors={options.descriptors} />}
       </button>
 
@@ -133,18 +133,22 @@ export function ModelPicker({ catalog, current, traits, open, onOpenChange, onPi
           <div className="flex min-h-0 flex-1 flex-col @min-[460px]/composer-surface:flex-row">
             <div className="flex min-h-0 min-w-0 flex-1">
               {groups.length > 1 && search === "" && (
-                <div className="panel-scroll flex w-10 shrink-0 flex-col gap-1 overflow-y-auto border-r border-[var(--t3-border)] p-1">
-                  <RailButton active={rail === null} title="All providers" onClick={() => setRail(null)}>
-                    <LayoutGrid size={16} className="text-t3-muted" />
-                  </RailButton>
-                  {groups.map((group) => (
-                    <RailButton key={group.instanceId} active={rail === group.instanceId} title={group.displayName} onClick={() => setRail(group.instanceId)}>
-                      <ProviderIcon driver={group.driver} name={group.displayName} className="size-5" />
-                    </RailButton>
-                  ))}
+                <div className="w-11 shrink-0 overflow-hidden border-r border-[var(--t3-border)] bg-t3-fg/[0.03]">
+                  <div className="h-full overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                    <div className="relative flex min-h-full flex-col gap-1 p-1">
+                      <RailButton active={rail === null} title="All providers" onClick={() => setRail(null)}>
+                        <LayoutGrid size={16} className="text-t3-muted" />
+                      </RailButton>
+                      {groups.map((group) => (
+                        <RailButton key={group.instanceId} active={rail === group.instanceId} title={group.displayName} onClick={() => setRail(group.instanceId)}>
+                          <ProviderIcon driver={group.driver} name={group.displayName} className="size-5" />
+                        </RailButton>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               )}
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-t3-fg/[0.02]">
                 <div className="shrink-0 px-3 pt-2.5">
                   <label className="flex h-8 items-center gap-2 border-b border-[var(--t3-border)] pb-1.5 text-sm">
                     <Search size={14} className="shrink-0 text-t3-muted" />
@@ -180,7 +184,7 @@ export function ModelPicker({ catalog, current, traits, open, onOpenChange, onPi
                               disabled={saving !== null}
                               onMouseDown={(event) => event.preventDefault()}
                               onClick={() => void pick(group.instanceId, model.slug, key)}
-                              className="flex min-h-8 w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-sm text-t3-fg outline-none hover:bg-[color-mix(in_srgb,var(--t3-foreground)_9%,transparent)] disabled:opacity-64"
+                              className="flex min-h-8 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-t3-fg hover:bg-[color-mix(in_srgb,var(--t3-foreground)_9%,transparent)] disabled:opacity-64 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--t3-primary)]/70"
                             >
                               <ProviderIcon driver={group.driver} name={group.displayName} />
                               <span className="min-w-0 flex-1 truncate">{label(model, group.displayName)}</span>
@@ -208,7 +212,7 @@ export function ModelPicker({ catalog, current, traits, open, onOpenChange, onPi
               </div>
             </div>
             {docked && (
-              <div className="flex max-h-40 min-h-0 shrink-0 flex-col border-t border-[var(--t3-border)] @min-[460px]/composer-surface:max-h-none @min-[460px]/composer-surface:w-44 @min-[460px]/composer-surface:border-t-0 @min-[460px]/composer-surface:border-l">
+              <div className="flex max-h-40 min-h-0 shrink-0 flex-col border-t border-[var(--t3-border)] @min-[460px]/composer-surface:max-h-none @min-[460px]/composer-surface:w-48 bg-t3-fg/[0.02] @min-[460px]/composer-surface:border-t-0 @min-[460px]/composer-surface:border-l">
                 <EffortColumn options={options} modelLabel={modelLabel} />
               </div>
             )}
@@ -233,7 +237,7 @@ function RailButton(props: { active: boolean; title: string; onClick(): void; ch
       aria-pressed={props.active}
       onMouseDown={(event) => event.preventDefault()}
       onClick={props.onClick}
-      className={`relative flex size-8 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-t3-accent ${props.active ? "bg-t3-accent" : ""}`}
+      className={`relative flex aspect-square w-full shrink-0 items-center justify-center rounded-md transition-colors hover:bg-t3-fg/10 focus-visible:bg-t3-fg/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--t3-primary)]/70 ${props.active ? "bg-t3-fg/10" : ""}`}
     >
       {props.active && <span aria-hidden className="absolute top-1/2 -right-1 h-5 w-[3px] -translate-y-1/2 rounded-full bg-[var(--t3-primary)]" />}
       {props.children}

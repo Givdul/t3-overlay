@@ -12,15 +12,15 @@ interface ComposerMenuProps {
 
 export function ComposerMenu({ menu, onPick }: ComposerMenuProps) {
   return (
-    <div className="absolute inset-x-4 bottom-full z-0 -mb-[calc(1rem+1px)] overflow-hidden rounded-t-2xl border border-b-0 border-[var(--t3-composer-outline)] bg-[color-mix(in_srgb,var(--t3-surface-raised)_82%,transparent)] pb-[calc(1rem+1px)] shadow-[var(--t3-shadow-composer)] backdrop-blur-[var(--t3-glass-blur)] backdrop-saturate-[var(--t3-glass-saturation)]">
+    <div className="absolute inset-x-[1.375rem] bottom-full z-0 -mb-[calc(1rem+1px)] overflow-hidden rounded-t-2xl border border-b-0 border-[var(--t3-composer-outline)] bg-[color-mix(in_srgb,var(--t3-surface-raised)_82%,transparent)] pb-[calc(1rem+1px)] shadow-[var(--t3-shadow-composer)] backdrop-blur-[var(--t3-glass-blur)] backdrop-saturate-[var(--t3-glass-saturation)]">
       <div
         role="listbox"
         aria-label={menu.kind === "slash" ? "Commands" : menu.kind === "skill" ? "Skills" : "Files and folders"}
         data-composer-menu-list
-        className="panel-scroll max-h-[min(14rem,40vh)] overflow-y-auto p-1.5"
+        className="panel-scroll max-h-[min(18rem,40vh)] overflow-y-auto p-1"
       >
         {menu.items.length === 0 ? (
-          <p className="px-3 py-2 text-xs text-t3-muted">{menu.emptyText}</p>
+          <p className="px-5 pt-3.5 pb-7 text-xs text-t3-muted">{menu.emptyText}</p>
         ) : (
           menu.items.map((item) => (
             <ComposerMenuRow
@@ -55,7 +55,7 @@ function ComposerMenuRow(props: {
       }}
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => props.onPick(props.item)}
-      className={`flex min-h-8 w-full items-center gap-2 rounded-lg px-2 py-1 text-left ${props.active ? "bg-t3-accent" : ""}`}
+      className={`flex min-h-8 w-full items-center gap-2 rounded-lg px-4 py-1.5 text-left ${props.active ? "bg-t3-accent" : ""}`}
     >
       <ItemIcon kind={props.item.kind} />
       <span className="min-w-0 max-w-[45%] shrink-0 truncate text-xs font-medium text-t3-fg">
