@@ -24,8 +24,6 @@ export interface NewThreadDraft {
   model: PanelModelSelection | null;
   /** The permission mode the new thread starts in; the project's own default until the draft picks one. */
   runtimeMode: string | null;
-  /** "default", or "plan" while the draft's plan toggle is on. */
-  interactionMode: string;
   /** Moves the draft to another machine, which reads that machine's projects and models afresh. */
   selectMachine(environmentId: string | null): void;
   selectProject(project: PanelProject): void;
@@ -33,7 +31,6 @@ export interface NewThreadDraft {
   /** Keeps the model's options, e.g. a reasoning effort, for the thread the draft creates. */
   selectModelOptions(options: PanelModelOption[]): void;
   selectRuntimeMode(mode: string): void;
-  setPlanMode(plan: boolean): void;
   /** Creates the thread with its first turn, through main. */
   create(text: string, attachments: PanelAttachment[]): Promise<PanelCreateReply | PanelReply>;
   retry(): void;
@@ -55,7 +52,6 @@ export function useNewThreadDraft(active: boolean, reachableMachineIds: string[]
   const [projectId, setProjectId] = useState<string | null>(null);
   const [picked, setPicked] = useState<PanelModelSelection | null>(null);
   const [pickedRuntimeMode, setPickedRuntimeMode] = useState<string | null>(null);
-  const [planMode, setPlanMode] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   // If the selected remote machine drops offline while the draft is open, fall back to This PC.
@@ -77,7 +73,6 @@ export function useNewThreadDraft(active: boolean, reachableMachineIds: string[]
     setProjectId(null);
     setPicked(null);
     setPickedRuntimeMode(null);
-    setPlanMode(false);
 
     const command: Extract<PanelDraftCommand, { type: "draft" }> = { type: "draft" };
 
@@ -107,10 +102,9 @@ export function useNewThreadDraft(active: boolean, reachableMachineIds: string[]
   // (apps/web/src/lib/seedDraftModelSelection.ts); a pick holds until another project is chosen.
   const model = picked ?? project?.defaultModelSelection ?? info?.defaultModelSelection ?? null;
 
-  // The permission mode follows the project the same way, starting from its own default; plan mode is the
-  // draft's toggle, and T3 starts a thread in default mode (providerPolicy.ts, DEFAULT_PROVIDER_INTERACTION_MODE).
+  // The permission mode follows the project the same way, starting from its own default; the overlay always
+  // starts a thread in Build mode, T3's default (providerPolicy.ts, DEFAULT_PROVIDER_INTERACTION_MODE).
   const runtimeMode = pickedRuntimeMode ?? project?.defaultRuntimeMode ?? info?.defaultRuntimeMode ?? null;
-  const interactionMode = planMode ? "plan" : "default";
 
   async function create(text: string, attachments: PanelAttachment[]): Promise<PanelCreateReply | PanelReply> {
     if (project === null) return { ok: false, error: "T3 has no project to start a thread in" };
@@ -124,7 +118,7 @@ export function useNewThreadDraft(active: boolean, reachableMachineIds: string[]
       projectId: project.projectId,
       modelSelection: model,
       runtimeMode,
-      interactionMode,
+      interactionMode: "default",
       text,
       attachments,
     };
@@ -141,7 +135,6 @@ export function useNewThreadDraft(active: boolean, reachableMachineIds: string[]
     project,
     model,
     runtimeMode,
-    interactionMode,
     selectMachine(next) {
       // The draft's read resets the project and the picks once the other machine answers.
       setMachine(next);
@@ -159,7 +152,6 @@ export function useNewThreadDraft(active: boolean, reachableMachineIds: string[]
       setPicked({ ...model, options });
     },
     selectRuntimeMode: setPickedRuntimeMode,
-    setPlanMode,
     create,
     retry() {
       setAttempt((value) => value + 1);
