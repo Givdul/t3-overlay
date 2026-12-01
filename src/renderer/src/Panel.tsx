@@ -360,7 +360,7 @@ export function Panel({ state, style }: { state: OverlayState; style: CSSPropert
                 <ProjectPicker projects={draft.info?.projects ?? []} current={draft.project} onSelect={draft.selectProject} />
               </div>
             ) : (
-              contextLabel
+              <span className="min-w-0 truncate">{contextLabel}</span>
             )
           }
           statusLabel={statusLabel}
@@ -371,14 +371,12 @@ export function Panel({ state, style }: { state: OverlayState; style: CSSPropert
           modelSelection={draftOpen ? draft.model : (view?.thread.modelSelection ?? null)}
           modelTraits={draftOpen ? true : (view?.modelTraits ?? false)}
           runtimeMode={draftOpen ? draft.runtimeMode : (view?.thread.runtimeMode ?? null)}
-          interactionMode={draftOpen ? draft.interactionMode : (view?.thread.interactionMode ?? null)}
           projectId={draftOpen ? (draft.project?.projectId ?? null) : (view?.thread.projectId ?? null)}
           composerMenus={draftOpen ? !remoteDraft : (view?.composerMenus ?? false)}
           environmentId={draftOpen ? draft.machine : null}
           onPickModel={draftOpen ? draft.selectModel : undefined}
           onPickModelOptions={draftOpen ? draft.selectModelOptions : undefined}
           onPickRuntimeMode={draftOpen ? draft.selectRuntimeMode : undefined}
-          onSetPlanMode={draftOpen ? draft.setPlanMode : undefined}
           onSend={draftOpen ? draft.create : sendMessage}
           editingQueued={queuedEdit.edit !== null}
           onSaveQueuedEdit={saveQueuedEdit}

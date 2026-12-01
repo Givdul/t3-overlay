@@ -1,4 +1,4 @@
-import { Check, ExternalLink, FileText, ListChecks, ListPlus, LoaderCircle, Mic, Paperclip, PenLine, X } from "lucide-react";
+import { Check, ExternalLink, FileText, ListPlus, LoaderCircle, Mic, Paperclip, PenLine, X } from "lucide-react";
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type RefObject } from "react";
 import { formatAttachmentSize } from "../../../shared/attachments";
 import type {
@@ -62,8 +62,6 @@ interface ComposerProps {
   modelTraits: boolean;
   /** The thread's permission mode; null hides the mode control. */
   runtimeMode: string | null;
-  /** "default" or "plan"; null hides the plan toggle. */
-  interactionMode: string | null;
   /** The project whose files `@` searches, and whose own skills the provider scan adds; null hides the file menu. */
   projectId: string | null;
   /** Whether `/` and `@` open T3's menus; another machine's thread offers neither. */
@@ -76,8 +74,6 @@ interface ComposerProps {
   onPickModelOptions?: (options: PanelModelOption[]) => void;
   /** The draft keeps the permission mode for the thread it creates; an open thread writes through main. */
   onPickRuntimeMode?: (mode: string) => void;
-  /** The draft keeps plan mode for the thread it creates; an open thread writes through main. */
-  onSetPlanMode?: (plan: boolean) => void;
   /** Sends the message into the open thread, or starts the draft's thread with it. */
   onSend(text: string, attachments: PanelAttachment[], queue: boolean): Promise<PanelReply | PanelAttachmentReply | PanelCreateReply>;
   /** The queued message this box is editing; its save replaces send and queue. */
@@ -151,11 +147,9 @@ export function Composer(props: ComposerProps) {
   const uploading = attachments.some((attachment) => attachment.status !== "ready");
 
   // The catalog is read once for the whole footer: the model list, the model's options, the provider's
-  // permission modes, plan toggle, commands and skills all come from it.
+  // permission modes, commands and skills all come from it.
   const catalog = useModelCatalog(props.threadKey, props.projectId, props.environmentId ?? null);
   const named = props.modelSelection === null ? null : findModel(catalog.providers, props.modelSelection);
-  const planAllowed = props.interactionMode !== null && named?.provider.showInteractionModeToggle !== false;
-  const planOn = props.interactionMode === "plan";
 
   // T3's two autocomplete menus, read from the token at the caret.
   const menu = useComposerMenu({
@@ -165,22 +159,6 @@ export function Composer(props: ComposerProps) {
     projectId: props.projectId,
     provider: named?.provider ?? null,
   });
-
-  /** T3's plan toggle (apps/mobile/src/state/thread-outbox-model.ts, resolveProviderInteractionMode). */
-  async function togglePlan() {
-    const next = planOn ? "default" : "plan";
-
-    if (props.onSetPlanMode !== undefined) {
-      props.onSetPlanMode(next === "plan");
-
-      return;
-    }
-
-    setError(null);
-    const reply = await window.overlay.panel({ type: "setInteractionMode", interactionMode: next });
-
-    if (!reply.ok) setError(reply.error);
-  }
 
   const setDraftText = (value: string) => {
     textRef.current = value;
@@ -593,20 +571,6 @@ export function Composer(props: ComposerProps) {
                   onPickOptions={props.onPickModelOptions}
                 />
               )}
-              {planAllowed && (
-                <button
-                  type="button"
-                  title={planOn ? "Plan mode: on" : "Plan mode: off"}
-                  aria-label={planOn ? "Turn plan mode off" : "Turn plan mode on"}
-                  aria-pressed={planOn}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => void togglePlan()}
-                  className={`flex h-7 shrink-0 items-center gap-1 rounded-[var(--t3-control-radius)] px-1.5 text-xs font-medium text-[color-mix(in_srgb,var(--t3-foreground)_80%,transparent)] transition-colors hover:bg-t3-accent hover:text-t3-fg active:scale-[0.97] aria-pressed:bg-t3-accent aria-pressed:text-t3-fg ${FOCUS_RING}`}
-                >
-                  <ListChecks size={14} />
-                  Plan
-                </button>
-              )}
             </div>
             <div className={`flex min-w-0 items-center justify-end gap-1.5 ${dictating ? "flex-1" : "shrink-0"}`}>
               {dictating ? (
@@ -673,7 +637,7 @@ export function Composer(props: ComposerProps) {
       </div>
 
       <div className={`relative flex w-full min-w-0 items-center gap-1.5 px-2 pt-1.5 text-xs font-normal text-t3-muted ${props.side === "left" ? "pe-5" : "ps-5"}`}>
-        <span className="flex min-w-0 items-center truncate">{props.context}</span>
+        <span className="flex min-w-0 items-center">{props.context}</span>
         <span className="ms-auto flex shrink-0 items-center gap-1.5">
           {props.statusLabel !== "" && <span>{props.statusLabel}</span>}
           {props.runtimeMode !== null && named !== null && (
