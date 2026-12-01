@@ -12,7 +12,7 @@ import {
   TriangleAlert,
   Wrench,
 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { PanelApprovalDecision, PanelApprovalOption, PanelQuestion, PanelRuntimeRequest } from "../../../shared/panel";
 import type { PendingRequests } from "./model";
 import { useDigitShortcuts } from "./useDigitShortcuts";
@@ -133,7 +133,7 @@ export function ApprovalCard({
                     <div
                       role="menu"
                       aria-label="More approval options"
-                      className="t3-dropdown-glass absolute right-0 bottom-full z-20 mb-1 w-[220px] overflow-hidden rounded-lg p-1 shadow-[var(--t3-shadow-dropdown)]"
+                      className="t3-dropdown-glass absolute bottom-full left-0 z-20 mb-1 w-[220px] overflow-hidden rounded-lg p-1 shadow-[var(--t3-shadow-dropdown)]"
                     >
                       {moreOptions.map((option) => (
                         <button
@@ -323,6 +323,7 @@ export function QuestionCard({ request }: { request: PendingRequests["questions"
     if (!reply.ok) setError(reply.error);
   }
 
+  const questionId = useId();
   const custom = question?.allowCustomAnswer !== false;
   const typed = custom && draft.custom.trim() !== "";
   const submitLabel = busy ? "Submitting..." : !last ? "Next question" : questions.length > 1 ? "Submit answers" : "Submit answer";
@@ -354,13 +355,38 @@ export function QuestionCard({ request }: { request: PendingRequests["questions"
           style={{ transform: collapsed ? "rotate(180deg)" : undefined }}
         />
       </button>
+      {!collapsed && question === undefined && (
+        <div className="px-3.5 pb-3">
+          {live ? (
+            <div className="flex items-center">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void send()}
+                className="ms-auto inline-flex h-7 items-center gap-1.5 rounded-full bg-t3-fg px-3.5 text-xs font-medium text-t3-bg hover:opacity-90 disabled:cursor-default disabled:opacity-50"
+              >
+                {busy && <LoaderCircle className="size-3 animate-spin" />}
+                {busy ? "Submitting..." : "Submit answer"}
+              </button>
+            </div>
+          ) : (
+            <p className="text-xs text-t3-muted">This question can only be answered in T3 Code.</p>
+          )}
+        </div>
+      )}
       {!collapsed && question !== undefined && (
         <div className="px-3.5 pb-3">
           {question.question !== undefined && (
-            <p className="text-sm leading-relaxed text-t3-fg/90 [overflow-wrap:anywhere]">{question.question}</p>
+            <p id={questionId} className="text-sm leading-relaxed text-t3-fg/90 [overflow-wrap:anywhere]">
+              {question.question}
+            </p>
           )}
           {options.length > 0 && (
-            <div role={question.multiSelect === true ? "group" : "radiogroup"} className="mt-1.5 flex flex-col gap-0.5">
+            <div
+              role={question.multiSelect === true ? "group" : "radiogroup"}
+              aria-labelledby={question.question !== undefined ? questionId : undefined}
+              className="mt-1.5 flex flex-col gap-0.5"
+            >
               {options.map((option, optionIndex) => {
                 const value = optionValue(option, optionIndex);
 

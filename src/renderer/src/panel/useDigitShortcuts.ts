@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 
 // T3 binds 1-9 to the active question's options while no field holds focus.
+// Only the first enabled card claims shortcuts so multiple pending questions never double-fire.
+const activeCards: symbol[] = [];
 
 /** True while focus sits where a digit is text or a menu's own shortcut, not an option pick. */
 function typingTarget(target: EventTarget | null) {
@@ -18,8 +20,12 @@ export function useDigitShortcuts(enabled: boolean, count: number, onDigit: (pos
 
   useEffect(() => {
     if (!enabled || count < 1 || count > 9) return;
+    const token = Symbol();
+    activeCards.push(token);
 
     const onKeyDown = (event: KeyboardEvent) => {
+      if (activeCards[0] !== token) return;
+
       if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
 
       if (typingTarget(event.target)) return;
@@ -33,6 +39,11 @@ export function useDigitShortcuts(enabled: boolean, count: number, onDigit: (pos
 
     document.addEventListener("keydown", onKeyDown);
 
-    return () => document.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      const index = activeCards.indexOf(token);
+
+      if (index !== -1) activeCards.splice(index, 1);
+    };
   }, [enabled, count]);
 }
