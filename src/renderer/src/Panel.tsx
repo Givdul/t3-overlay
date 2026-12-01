@@ -12,6 +12,7 @@ import {
 } from "../../shared/types";
 import { Composer, type ComposerHandle } from "./panel/Composer";
 import { ImagePreview } from "./panel/ImagePreview";
+import { MachinePicker, type MachineChoice } from "./panel/MachinePicker";
 import { ProjectPicker } from "./panel/ProjectPicker";
 import { Timeline } from "./panel/Timeline";
 import { useImagePreview } from "./panel/useImagePreview";
@@ -32,7 +33,21 @@ export function Panel({ state, style }: { state: OverlayState; style: CSSPropert
   const targetKey = target === null ? "none" : thread === null ? NEW_THREAD : threadKey(thread);
   const threadId = thread?.threadId ?? null;
   const [panel, dispatch] = useReducer(applyPanelMessage, targetKey, initialState);
-  const draft = useNewThreadDraft(draftOpen);
+
+  // The draft can start its thread on this PC or on a linked machine that answers.
+  const draftMachines: MachineChoice[] = [
+    { environmentId: null, label: "This PC" },
+    ...state.machines
+      .filter((machine) => machine.reachable && machine.environmentId !== state.localEnvironmentId)
+      .map((machine) => ({ environmentId: machine.environmentId, label: machine.label })),
+  ];
+
+  const draft = useNewThreadDraft(
+    draftOpen,
+    draftMachines.flatMap((machine) => (machine.environmentId === null ? [] : [machine.environmentId])),
+  );
+
+  const remoteDraft = draftOpen && draft.info?.remote === true;
   const [composerOpen, setComposerOpen] = useState(false);
   const [text, setText] = useState("");
   const imagePreview = useImagePreview();
@@ -337,22 +352,28 @@ export function Panel({ state, style }: { state: OverlayState; style: CSSPropert
           running={draftOpen ? null : running}
           context={
             draftOpen ? (
-              <ProjectPicker projects={draft.info?.projects ?? []} current={draft.project} onSelect={draft.selectProject} />
+              <div className="flex min-w-0 items-center">
+                {draftMachines.length > 1 && (
+                  <MachinePicker machines={draftMachines} current={draft.machine} onSelect={draft.selectMachine} />
+                )}
+                <ProjectPicker projects={draft.info?.projects ?? []} current={draft.project} onSelect={draft.selectProject} />
+              </div>
             ) : (
               contextLabel
             )
           }
           statusLabel={statusLabel}
           title={titleInCard ? title : null}
-          threadKey={targetKey}
-          attachmentUploads={draftOpen ? (draft.info?.attachmentUploads ?? null) : (view?.attachmentUploads ?? null)}
+          threadKey={draftOpen ? `${NEW_THREAD}:${draft.machine ?? "local"}` : targetKey}
+          attachmentUploads={remoteDraft ? null : draftOpen ? (draft.info?.attachmentUploads ?? null) : (view?.attachmentUploads ?? null)}
           voiceTranscription={draftOpen ? draft.info?.voiceTranscription === true : view?.voiceTranscription === true}
           modelSelection={draftOpen ? draft.model : (view?.thread.modelSelection ?? null)}
           modelTraits={draftOpen ? true : (view?.modelTraits ?? false)}
           runtimeMode={draftOpen ? draft.runtimeMode : (view?.thread.runtimeMode ?? null)}
           interactionMode={draftOpen ? draft.interactionMode : (view?.thread.interactionMode ?? null)}
           projectId={draftOpen ? (draft.project?.projectId ?? null) : (view?.thread.projectId ?? null)}
-          composerMenus={draftOpen ? true : (view?.composerMenus ?? false)}
+          composerMenus={draftOpen ? !remoteDraft : (view?.composerMenus ?? false)}
+          environmentId={draftOpen ? draft.machine : null}
           onPickModel={draftOpen ? draft.selectModel : undefined}
           onPickModelOptions={draftOpen ? draft.selectModelOptions : undefined}
           onPickRuntimeMode={draftOpen ? draft.selectRuntimeMode : undefined}

@@ -1,4 +1,5 @@
 import type { PanelApprovalDecision, PanelAttachment, PanelMessageContext, PanelModelOption } from "../shared/panel";
+import { eraseStreamHandlers } from "./rpc.casts";
 import type { T3Server } from "./t3";
 
 // Client for T3's Effect RPC socket (effect/unstable/rpc, JSON serialization). One frame is a JSON
@@ -11,6 +12,10 @@ import type { T3Server } from "./t3";
 /** The request payloads this client sends; T3's RPC contracts name the same fields. */
 export interface WirePayload {
   threadId?: string;
+  // `subscribeServerConfig` and `orchestration.subscribeShell` can leave out what the overlay never reads.
+  omitKeybindings?: boolean;
+  omitOlderSettled?: boolean;
+  omitIdleSubagents?: boolean;
   afterSequence?: number;
   requestCompletionMarker?: boolean;
   itemId?: string;
@@ -155,6 +160,8 @@ export interface T3Rpc<R> {
   request<T extends R>(tag: string, payload: WirePayload): Promise<T>;
   /** A command: T3 answers it with no value, and the call resolves once it has accepted it. */
   command(tag: string, payload: WirePayload): Promise<void>;
+  /** Runs once the socket has closed, for whatever reason; at once when it already has. */
+  onClose(listener: () => void): void;
   close(): void;
 }
 
@@ -169,6 +176,7 @@ export async function connect<R>(server: T3Server, token: string): Promise<T3Rpc
   let closed = false;
   const streams = new Map<string, StreamHandlers<unknown>>();
   const requests = new Map<string, { resolve: (value: R | undefined) => void; reject: (error: Error) => void }>();
+  const closeListeners: (() => void)[] = [];
   // Armed once the socket opens: a refused connect never creates a timer to leak.
   let ping: NodeJS.Timeout | undefined;
 
@@ -209,12 +217,12 @@ export async function connect<R>(server: T3Server, token: string): Promise<T3Rpc
 
     for (const pending of requests.values()) pending.reject(new Error(reason));
     requests.clear();
+
+    for (const listener of closeListeners.splice(0)) listener();
   }
 
   socket.addEventListener("message", (event) => {
-    // SAFETY: T3 sends JSON in the frames above (effect/unstable/rpc); the fields read here are its
-    // envelope, and the payload values stay typed by the caller's stream until it decodes them.
-    const parsed = JSON.parse(String(event.data)) as ServerFrame<R> | ServerFrame<R>[];
+    const parsed: ServerFrame<R> | ServerFrame<R>[] = JSON.parse(String(event.data));
 
     for (const frame of Array.isArray(parsed) ? parsed : [parsed]) {
       if (frame._tag === "Chunk" && "values" in frame) {
@@ -286,8 +294,7 @@ export async function connect<R>(server: T3Server, token: string): Promise<T3Rpc
   return {
     stream<V>(tag: string, payload: WirePayload, handlers: StreamHandlers<V>) {
       const id = String(++nextRequest);
-      // SAFETY: this request's frames are the V values its caller named; the map keeps them erased.
-      streams.set(id, handlers as StreamHandlers<unknown>);
+      streams.set(id, eraseStreamHandlers(handlers));
       send({ _tag: "Request", id, tag, payload, headers: [] });
 
       return () => {
@@ -305,6 +312,10 @@ export async function connect<R>(server: T3Server, token: string): Promise<T3Rpc
     },
     async command(tag, payload) {
       await call(tag, payload);
+    },
+    onClose(listener) {
+      if (closed) listener();
+      else closeListeners.push(listener);
     },
     close() {
       finish("connection closed");
@@ -336,22 +347,6 @@ async function websocketTicket(server: T3Server, token: string): Promise<string>
   const { ticket } = (await response.json()) as { ticket: string };
 
   return ticket;
-}
-
-/** Sends one command on a short connection and resolves once T3 has accepted it. */
-export async function dispatchCommand(server: T3Server, token: string, command: ThreadCommand): Promise<void> {
-  const rpc = await connect<never>(server, token);
-  let timeout: NodeJS.Timeout | undefined;
-
-  try {
-    await new Promise<void>((resolve, reject) => {
-      timeout = setTimeout(() => reject(new Error(`${command.type}: no answer from T3`)), 10_000);
-      rpc.command("orchestration.dispatchCommand", commandFrame(command)).then(resolve, reject);
-    });
-  } finally {
-    clearTimeout(timeout);
-    rpc.close();
-  }
 }
 
 /** T3's RPC failures carry an Effect cause; the message is the useful part. */

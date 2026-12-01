@@ -8,7 +8,8 @@ import type {
   PanelProject,
 } from "../shared/panel";
 import { defaultModelSelection, trimModelSelection, type WireServerConfig } from "./panel";
-import { AuthExpiredError, connect } from "./rpc";
+import type { LocalConnection } from "./local";
+import { AuthExpiredError } from "./rpc";
 import type { ShellProject } from "./shell";
 import type { T3Server } from "./t3";
 
@@ -21,7 +22,7 @@ import type { T3Server } from "./t3";
 const T3_DEFAULT_RUNTIME_MODE = "full-access";
 
 /** T3's answer to `orchestration.launchThread` (packages/contracts/src/orchestrationV2.ts, OrchestrationV2ThreadLaunchResult). */
-interface WireLaunchReply {
+export interface WireLaunchReply {
   threadId?: string;
 }
 
@@ -93,18 +94,10 @@ function modelRunsHere(config: WireServerConfig | undefined, selection: PanelMod
   return (provider.models ?? []).some((model) => model.slug === selection.model && model.isCustom === true);
 }
 
-/** What the draft composer needs before a thread exists; one short connection reads the server's config. */
-export async function readDraft(server: T3Server, token: string, source: DraftSource): Promise<PanelDraftReply> {
+/** What the draft composer needs before a thread exists, from the config the shared socket keeps. */
+export async function readDraft(local: LocalConnection, server: T3Server, source: DraftSource): Promise<PanelDraftReply> {
   try {
-    const rpc = await connect<WireServerConfig>(server, token);
-    let config: WireServerConfig;
-
-    try {
-      config = await rpc.request<WireServerConfig>("server.getConfig", {});
-    } finally {
-      rpc.close();
-    }
-
+    const config = await local.config();
     const projects = draftProjects(source, config);
 
     const defaultProjectId = projects.some((project) => project.projectId === source.defaultProjectId)
@@ -118,6 +111,8 @@ export async function readDraft(server: T3Server, token: string, source: DraftSo
       defaultRuntimeMode: config.settings?.defaultRuntimeMode ?? T3_DEFAULT_RUNTIME_MODE,
       attachmentUploads: server.attachmentUploads,
       voiceTranscription: server.voiceTranscription,
+      environmentId: server.environmentId,
+      remote: false,
     };
 
     return { ok: true, draft };
@@ -141,47 +136,41 @@ export interface CreateThreadInput {
 }
 
 /** Creates the thread and its first turn; main then opens the panel on it and the shell feed lists it. */
-export async function createThread(server: T3Server, token: string, input: CreateThreadInput): Promise<PanelCreateReply> {
+export async function createThread(local: LocalConnection, input: CreateThreadInput): Promise<PanelCreateReply> {
   const text = input.text.trim();
 
   if (text === "" && input.attachments.length === 0) return { ok: false, error: "Write a message first" };
 
   try {
-    const rpc = await connect<WireServerConfig | WireLaunchReply>(server, token);
+    const [config, rpc] = await Promise.all([local.config(), local.rpc()]);
 
-    try {
-      const config = await rpc.request<WireServerConfig>("server.getConfig", {});
+    // A provider that draws no plan toggle always runs in build mode, as T3's mobile outbox resolves
+    // it (apps/mobile/src/state/thread-outbox-model.ts, resolveProviderInteractionMode).
+    const provider = (config.providers ?? []).find(
+      (candidate) => candidate.instanceId === input.modelSelection.instanceId,
+    );
 
-      // A provider that draws no plan toggle always runs in build mode, as T3's mobile outbox resolves
-      // it (apps/mobile/src/state/thread-outbox-model.ts, resolveProviderInteractionMode).
-      const provider = (config.providers ?? []).find(
-        (candidate) => candidate.instanceId === input.modelSelection.instanceId,
-      );
+    const interactionMode = provider?.showInteractionModeToggle === false ? "default" : (input.interactionMode ?? "default");
 
-      const interactionMode = provider?.showInteractionModeToggle === false ? "default" : (input.interactionMode ?? "default");
+    const reply = await rpc.request<WireLaunchReply>("orchestration.launchThread", {
+      commandId: randomUUID(),
+      creationSource: "web",
+      projectId: input.projectId,
+      title: draftTitle(text, input.attachments),
+      // T3 names the thread from its first message, as its web composer's draft does.
+      generateTitle: true,
+      modelSelection: input.modelSelection,
+      // The mode the draft picked, else the user's T3 default; T3's own when the server names none
+      // (packages/contracts/src/providerPolicy.ts, DEFAULT_RUNTIME_MODE).
+      runtimeMode: input.runtimeMode ?? config.settings?.defaultRuntimeMode ?? T3_DEFAULT_RUNTIME_MODE,
+      interactionMode,
+      workspaceStrategy: { type: "root" },
+      initialMessage: { messageId: randomUUID(), text, attachments: input.attachments },
+    });
 
-      const reply = await rpc.request<WireLaunchReply>("orchestration.launchThread", {
-        commandId: randomUUID(),
-        creationSource: "web",
-        projectId: input.projectId,
-        title: draftTitle(text, input.attachments),
-        // T3 names the thread from its first message, as its web composer's draft does.
-        generateTitle: true,
-        modelSelection: input.modelSelection,
-        // The mode the draft picked, else the user's T3 default; T3's own when the server names none
-        // (packages/contracts/src/providerPolicy.ts, DEFAULT_RUNTIME_MODE).
-        runtimeMode: input.runtimeMode ?? config.settings?.defaultRuntimeMode ?? T3_DEFAULT_RUNTIME_MODE,
-        interactionMode,
-        workspaceStrategy: { type: "root" },
-        initialMessage: { messageId: randomUUID(), text, attachments: input.attachments },
-      });
-
-      return reply.threadId === undefined
-        ? { ok: false, error: "T3 did not return the new thread" }
-        : { ok: true, threadId: reply.threadId };
-    } finally {
-      rpc.close();
-    }
+    return reply.threadId === undefined
+      ? { ok: false, error: "T3 did not return the new thread" }
+      : { ok: true, threadId: reply.threadId };
   } catch (error) {
     // A rejected token is the expiry the panel re-mints through, not a plain failure.
     if (error instanceof AuthExpiredError) throw error;
@@ -191,7 +180,7 @@ export async function createThread(server: T3Server, token: string, input: Creat
 }
 
 /** T3's title seed for a thread, before its own titler runs (packages/client-runtime/src/operations/threadTitle.ts). */
-function draftTitle(text: string, attachments: PanelAttachment[]): string {
+export function draftTitle(text: string, attachments: PanelAttachment[]): string {
   const line = text.split("\n").map((part) => part.trim()).find((part) => part !== "") ?? "";
 
   if (line !== "") return truncate(line);
