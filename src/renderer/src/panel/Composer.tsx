@@ -22,6 +22,12 @@ import { useModelCatalog } from "./useModelCatalog";
 import { usePendingCaret } from "./usePendingCaret";
 import { useVoiceInput, type VoiceInput, type VoicePhase } from "./useVoiceInput";
 
+/** T3's keyboard focus ring on the composer's ghost controls. */
+const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--t3-primary)]/70";
+
+/** The same ring on a primary-filled button, drawn in the foreground so it shows against the fill. */
+const FOCUS_RING_ON_FILL = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-t3-fg/70";
+
 // The panel's composer: plain text, attachments, dictation, Enter sends, Stop while a turn runs. Enter
 // queues behind the active run instead of starting one; T3 draws the queued message until it starts.
 // The new-thread draft draws the same card, and its send starts the thread instead of joining one.
@@ -324,7 +330,7 @@ export function Composer(props: ComposerProps) {
         type="button"
         title="Write"
         onClick={props.onUnfold}
-        className={`mt-1.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--t3-primary)] text-white shadow-[inset_0_1px_#ffffff29,0_1px_2px_0_color-mix(in_oklab,var(--t3-primary)_24%,transparent)] transition-colors hover:bg-[color-mix(in_srgb,var(--t3-primary)_90%,#000)] ${
+        className={`mt-1.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--t3-primary)] text-white shadow-[inset_0_1px_#ffffff29,0_1px_2px_0_color-mix(in_oklab,var(--t3-primary)_24%,transparent)] transition-colors hover:bg-[color-mix(in_srgb,var(--t3-primary)_90%,#000)] ${FOCUS_RING_ON_FILL} ${
           props.side === "left" ? "self-start" : "self-end"
         }`}
       >
@@ -374,7 +380,7 @@ export function Composer(props: ComposerProps) {
         {menu.kind !== null && <ComposerMenu menu={menu} onPick={pickSuggestion} />}
 
         <div
-          className={`relative z-10 w-full rounded-2xl p-px shadow-[var(--t3-shadow-composer)] before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:backdrop-blur-[var(--t3-glass-blur)] before:backdrop-saturate-[var(--t3-glass-saturation)] after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-[var(--t3-composer-outline)] after:shadow-[inset_0_1px_var(--t3-composer-highlight)] ${
+          className={`relative z-10 w-full rounded-2xl p-px shadow-[var(--t3-shadow-composer)] before:pointer-events-none before:transition-[background-color] before:duration-200 before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:backdrop-blur-[var(--t3-glass-blur)] before:backdrop-saturate-[var(--t3-glass-saturation)] after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-[var(--t3-composer-outline)] after:shadow-[inset_0_1px_var(--t3-composer-highlight)] ${
             dragOver
               ? "ring-1 ring-[var(--t3-primary)]/70 ring-inset before:bg-t3-accent/45"
               : "before:bg-[color-mix(in_srgb,var(--t3-surface-raised)_88%,transparent)]"
@@ -562,14 +568,14 @@ export function Composer(props: ComposerProps) {
                 aria-label="Attach files"
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => picker.current?.click()}
-                className="flex size-7 shrink-0 items-center justify-center rounded-[var(--t3-control-radius)] text-t3-muted transition-colors hover:bg-t3-accent hover:text-t3-fg active:scale-[0.97]"
+                className={`flex size-7 shrink-0 items-center justify-center rounded-[var(--t3-control-radius)] text-t3-muted transition-colors hover:bg-t3-accent hover:text-t3-fg active:scale-[0.97] ${FOCUS_RING}`}
               >
                 <Paperclip size={16} className="translate-y-px" />
               </button>
             </div>
           )}
           <div className="flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-2">
-            <div className={`flex min-w-0 flex-1 items-center justify-end gap-0.5 ${dictating ? "hidden" : ""}`}>
+            <div className={`relative flex min-w-0 flex-1 items-center justify-end gap-0.5 ${dictating ? "hidden" : ""}`}>
               {props.modelSelection !== null && (
                 <ModelPicker
                   key={props.threadKey}
@@ -595,7 +601,7 @@ export function Composer(props: ComposerProps) {
                   aria-pressed={planOn}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => void togglePlan()}
-                  className="flex h-7 shrink-0 items-center gap-1 rounded-[var(--t3-control-radius)] px-1.5 text-xs font-medium text-[color-mix(in_srgb,var(--t3-foreground)_80%,transparent)] transition-colors outline-none hover:bg-t3-accent hover:text-t3-fg active:scale-[0.97] aria-pressed:bg-t3-accent aria-pressed:text-t3-fg"
+                  className={`flex h-7 shrink-0 items-center gap-1 rounded-[var(--t3-control-radius)] px-1.5 text-xs font-medium text-[color-mix(in_srgb,var(--t3-foreground)_80%,transparent)] transition-colors hover:bg-t3-accent hover:text-t3-fg active:scale-[0.97] aria-pressed:bg-t3-accent aria-pressed:text-t3-fg ${FOCUS_RING}`}
                 >
                   <ListChecks size={14} />
                   Plan
@@ -613,7 +619,7 @@ export function Composer(props: ComposerProps) {
                     aria-label="Start voice input"
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={voice.toggle}
-                    className="flex size-7 shrink-0 items-center justify-center rounded-[var(--t3-control-radius)] text-t3-muted transition-colors hover:bg-t3-accent hover:text-t3-fg active:scale-[0.97]"
+                    className={`flex size-7 shrink-0 items-center justify-center rounded-[var(--t3-control-radius)] text-t3-muted transition-colors hover:bg-t3-accent hover:text-t3-fg active:scale-[0.97] ${FOCUS_RING}`}
                   >
                     <Mic size={16} />
                   </button>
@@ -629,7 +635,7 @@ export function Composer(props: ComposerProps) {
                     void window.overlay.panel({ type: "stop" });
                     textarea.current?.focus();
                   }}
-                  className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--t3-error-foreground)_90%,transparent)] text-white shadow-[var(--t3-inset-highlight),0_1px_2px_0_color-mix(in_srgb,var(--t3-error-foreground)_24%,transparent)] transition-colors duration-150 hover:bg-[var(--t3-error-foreground)] active:shadow-[var(--t3-inset-pressed)]"
+                  className={`flex size-8 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--t3-error-foreground)_90%,transparent)] text-white shadow-[var(--t3-inset-highlight),0_1px_2px_0_color-mix(in_srgb,var(--t3-error-foreground)_24%,transparent)] transition-colors duration-150 hover:bg-[var(--t3-error-foreground)] active:shadow-[var(--t3-inset-pressed)] ${FOCUS_RING_ON_FILL}`}
                 >
                   <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden>
                     <rect x="2" y="2" width="8" height="8" rx="1.5" />
@@ -646,7 +652,7 @@ export function Composer(props: ComposerProps) {
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => void submit()}
                 disabled={sending || uploading || (text.trim() === "" && attachments.length === 0)}
-                className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--t3-primary)] text-white transition-all duration-150 hover:scale-105 hover:bg-[color-mix(in_srgb,var(--t3-primary)_90%,#000)] enabled:shadow-[var(--t3-inset-highlight),0_1px_2px_0_color-mix(in_srgb,var(--t3-primary)_24%,transparent)] active:shadow-[var(--t3-inset-pressed)] disabled:pointer-events-none disabled:bg-[color-mix(in_srgb,var(--t3-foreground)_12%,transparent)] disabled:text-t3-muted disabled:shadow-none"
+                className={`flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--t3-primary)] text-white transition-all duration-150 hover:scale-105 hover:bg-[color-mix(in_srgb,var(--t3-primary)_90%,#000)] enabled:shadow-[var(--t3-inset-highlight),0_1px_2px_0_color-mix(in_srgb,var(--t3-primary)_24%,transparent)] active:shadow-[var(--t3-inset-pressed)] disabled:pointer-events-none disabled:bg-[color-mix(in_srgb,var(--t3-foreground)_12%,transparent)] disabled:text-t3-muted disabled:shadow-none ${FOCUS_RING_ON_FILL}`}
               >
                 {sending ? (
                   <LoaderCircle size={16} className="animate-spin" />
@@ -700,7 +706,7 @@ function VoicePill({ voice }: { voice: VoiceInput }) {
         aria-label="Cancel voice input"
         onMouseDown={(event) => event.preventDefault()}
         onClick={voice.cancel}
-        className="flex size-7 shrink-0 items-center justify-center rounded-full text-t3-muted transition-colors hover:bg-t3-accent hover:text-t3-fg"
+        className={`flex size-7 shrink-0 items-center justify-center rounded-full text-t3-muted transition-colors hover:bg-t3-accent hover:text-t3-fg ${FOCUS_RING}`}
       >
         <X size={16} />
       </button>
@@ -732,7 +738,7 @@ function VoicePill({ voice }: { voice: VoiceInput }) {
           disabled={starting}
           onMouseDown={(event) => event.preventDefault()}
           onClick={voice.toggle}
-          className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[var(--t3-primary)] text-white shadow-[var(--t3-inset-highlight)] transition-colors hover:bg-[color-mix(in_srgb,var(--t3-primary)_90%,#000)] disabled:opacity-64"
+          className={`flex size-7 shrink-0 items-center justify-center rounded-full bg-[var(--t3-primary)] text-white shadow-[var(--t3-inset-highlight)] transition-colors hover:bg-[color-mix(in_srgb,var(--t3-primary)_90%,#000)] disabled:opacity-64 ${FOCUS_RING_ON_FILL}`}
         >
           {starting ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={16} />}
         </button>

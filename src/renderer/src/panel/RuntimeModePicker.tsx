@@ -1,4 +1,4 @@
-import { Lock, LoaderCircle, PenLine, ShieldCheck, ShieldOff } from "lucide-react";
+import { ChevronDown, Lock, LoaderCircle, PenLine, ShieldCheck, ShieldOff } from "lucide-react";
 import { useState } from "react";
 import type { PanelManagedPolicy } from "../../../shared/panel";
 import { usePopoverDismiss } from "./usePopoverDismiss";
@@ -113,10 +113,11 @@ export function RuntimeModePicker({ current, supported, policy, onPick }: Runtim
           setPreview(null);
           setOpen((value) => !value);
         }}
-        className="flex h-6 min-w-0 items-center gap-1 rounded-[var(--t3-control-radius)] px-1.5 text-xs font-normal whitespace-nowrap text-t3-muted outline-none hover:bg-t3-accent hover:text-t3-fg data-[open=true]:bg-t3-accent data-[open=true]:text-t3-fg"
+        className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-xs font-normal whitespace-nowrap text-t3-muted hover:bg-t3-fg/[0.09] hover:text-t3-fg data-[open=true]:bg-t3-fg/[0.09] data-[open=true]:text-t3-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--t3-primary)]/70"
       >
-        <Icon size={12} className="shrink-0" />
+        <Icon className="size-3.5 shrink-0" />
         <span className="min-w-0 truncate">{shown.label}</span>
+        <ChevronDown className="size-3 shrink-0" />
       </button>
 
       {open && (
@@ -127,13 +128,13 @@ export function RuntimeModePicker({ current, supported, policy, onPick }: Runtim
         >
           <p className="text-xs font-medium text-t3-muted">Permissions</p>
           <div
-            role="radiogroup"
+            role="group"
             aria-label="Permissions"
             className="flex rounded-lg bg-[color-mix(in_srgb,var(--t3-input)_40%,transparent)] p-0.5"
             // The row reads horizontally, so Left and Right move between enabled modes.
             onKeyDown={(event) => {
               if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-              const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]:not(:disabled)'));
+              const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]:not(:disabled)'));
               const next = items[items.findIndex((item) => item === document.activeElement) + (event.key === "ArrowRight" ? 1 : -1)];
 
               if (next === undefined) return;
@@ -149,7 +150,7 @@ export function RuntimeModePicker({ current, supported, policy, onPick }: Runtim
                 <button
                   key={option.mode}
                   type="button"
-                  role="radio"
+                  role="menuitemradio"
                   aria-checked={option.mode === mode}
                   aria-label={option.label}
                   title={denial ?? option.description}
@@ -161,7 +162,7 @@ export function RuntimeModePicker({ current, supported, policy, onPick }: Runtim
                   onFocus={() => setPreview(option.mode)}
                   onBlur={() => setPreview(null)}
                   onClick={() => void pick(option.mode)}
-                  className="flex h-6 flex-1 items-center justify-center text-t3-muted outline-none first:rounded-l-md last:rounded-r-md hover:text-t3-fg focus-visible:ring-2 focus-visible:ring-[var(--t3-primary)] focus-visible:ring-inset disabled:opacity-40 data-[checked=false]:hover:bg-t3-accent data-[checked=true]:bg-[color-mix(in_srgb,var(--t3-input)_72%,transparent)] data-[checked=true]:text-t3-fg"
+                  className="flex h-6 flex-1 items-center justify-center text-t3-muted outline-none first:rounded-l-md last:rounded-r-md hover:text-t3-fg focus-visible:ring-2 focus-visible:ring-[var(--t3-primary)]/70 focus-visible:ring-inset disabled:opacity-40 data-[checked=false]:hover:bg-t3-accent data-[checked=true]:bg-[color-mix(in_srgb,var(--t3-input)_72%,transparent)] data-[checked=true]:text-t3-fg"
                 >
                   {saving === option.mode ? <LoaderCircle size={14} className="animate-spin" /> : <OptionIcon size={14} />}
                 </button>

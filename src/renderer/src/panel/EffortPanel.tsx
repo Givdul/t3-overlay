@@ -95,7 +95,7 @@ export function EffortColumn({ options, modelLabel }: { options: ModelOptions; m
         {selects.map((descriptor, index) => (
           <div key={descriptor.id} role="radiogroup" aria-label={descriptor.label} className="flex flex-col gap-0.5">
             {index > 0 && (
-              <p className="mt-1 border-t border-[var(--t3-border)] px-2 pt-2 pb-1 text-xs font-medium text-t3-muted">{descriptor.label}</p>
+              <p className="px-2 pt-1.5 pb-1 text-xs font-medium text-t3-muted">{descriptor.label}</p>
             )}
             {selectableChoices(descriptor).map((choice) => {
               const selected = descriptor.currentValue === choice.id;
@@ -110,7 +110,7 @@ export function EffortColumn({ options, modelLabel }: { options: ModelOptions; m
                   disabled={options.saving !== null}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => options.write(descriptor.id, choice.id)}
-                  className="flex h-8 w-full shrink-0 items-center gap-2 rounded-sm px-2 text-left text-sm text-t3-fg outline-none hover:bg-[color-mix(in_srgb,var(--t3-foreground)_9%,transparent)] disabled:opacity-64"
+                  className="flex h-8 w-full shrink-0 cursor-pointer items-center gap-2 rounded-sm px-2 text-left text-sm text-t3-fg hover:bg-[color-mix(in_srgb,var(--t3-foreground)_9%,transparent)] focus-visible:bg-[color-mix(in_srgb,var(--t3-foreground)_9%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--t3-primary)]/70 disabled:cursor-not-allowed disabled:opacity-64"
                 >
                   <span className="min-w-0 flex-1 truncate">{choice.label}</span>
                   {options.saving === `${descriptor.id}:${choice.id}` ? (
