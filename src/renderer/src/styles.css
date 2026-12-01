@@ -104,9 +104,15 @@ body {
   }
 }
 
-/* T3's live tool label: a highlight sweeps through the text while the step runs. Under a text outline the
-   gradient fill would let the shadow show through the clipped glyphs, so there the label keeps its solid
-   colour and outline and only its opacity breathes. */
+/* T3's live tool label: a highlight sweeps through the text while the step runs. Under reduced motion the
+   label stays in full foreground so it remains distinct from finished secondary-tone rows; under a text
+   outline the gradient fill would let the shadow show through, so only opacity breathes. */
+@media (prefers-reduced-motion: reduce) {
+  .live-tool-shine {
+    color: var(--t3-foreground);
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .live-tool-shine {
     background-image: linear-gradient(

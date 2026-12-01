@@ -48,8 +48,6 @@ const MONTH_FORMAT = new Intl.DateTimeFormat("en-US", { month: "long" });
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "numeric", day: "numeric" });
 const DATE_YEAR_FORMAT = new Intl.DateTimeFormat(undefined, { month: "numeric", day: "numeric", year: "numeric" });
 
-const mono = "font-mono text-[length:var(--t3-font-size-code)]";
-
 /** T3's turn-item statuses that mean the item is still going (OrchestrationV2TurnItemStatus). */
 const IN_PROGRESS_STATUSES = new Set(["pending", "running", "waiting"]);
 
@@ -461,7 +459,7 @@ function LiveWorkRow({ rows, drawRow }: { rows: readonly PanelRow[]; drawRow: Dr
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="flex w-full min-w-0 cursor-pointer flex-col items-stretch text-start"
+        className="group/timeline-row flex w-full min-w-0 cursor-pointer flex-col items-stretch rounded-md text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-t3-accent/70"
       >
         {thought !== undefined && thought !== latest && !open && (
           <span className="flex w-full min-w-0 items-start gap-1.5 text-sm leading-relaxed text-[var(--t3-secondary-label)]">
@@ -544,9 +542,14 @@ function WorkLine({
         <Icon className="size-4 shrink-0" strokeWidth={2} />
       </span>
       <span className={`flex min-w-0 flex-1 items-baseline gap-1.5 transition-colors ${tone} ${onToggle !== undefined && !failed ? "group-hover/timeline-row:text-t3-fg" : ""}`}>
-        <span className={`${hasDetail ? "shrink-0" : "min-w-0 truncate"} ${shine ? "live-tool-shine" : ""}`}>{label}</span>
+        <span className={`${hasDetail ? "shrink-0" : "min-w-0 truncate"} ${shine ? "live-tool-shine" : ""}`}>
+          {label}
+          {shine && <span className="sr-only">, running</span>}
+          {failed && <span className="sr-only">, failed</span>}
+        </span>
         {hasDetail && <span className="min-w-0 truncate font-mono text-xs">{detail}</span>}
       </span>
+      {failed && <CircleAlert className="size-3 shrink-0 text-[var(--t3-error-foreground)]" aria-hidden="true" />}
       {badge}
       <RowTime at={at} />
     </>

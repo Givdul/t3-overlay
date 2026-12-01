@@ -172,7 +172,7 @@ function taskItem(item: MdToken, onLink: LinkHandler): ReactNode {
   return [
     <p key="lead">
       {box}
-      {lead.tokens === undefined ? lead.text ?? "" : inline(lead.tokens, onLink)}
+      {lead.tokens === undefined ? lead.text ?? "" : inline(lead.tokens.filter((child) => child.type !== "checkbox"), onLink)}
     </p>,
     ...rest.map((child, index) => block(child, index + 1, onLink)),
   ];
@@ -195,7 +195,7 @@ function CodeFence({ text, lang }: { text: string; lang: string | undefined }) {
     <div className="chat-markdown-codeblock" data-language={label} data-wrap={wrapped}>
       <div className="flex items-center justify-between gap-2 pt-1.5 pr-1.5 pb-0 pl-3 select-none">
         <span className="min-w-0 truncate font-mono text-[length:var(--t3-text-2xs)] text-t3-muted">{label}</span>
-        <div role="toolbar" aria-label="Code block actions" className="flex shrink-0 items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-0.5">
           <button
             type="button"
             title={wrapped ? "Disable word wrap" : "Enable word wrap"}
