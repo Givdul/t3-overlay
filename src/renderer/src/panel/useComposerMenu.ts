@@ -7,9 +7,9 @@ import type {
 } from "../../../shared/panel";
 import { detectComposerTrigger, serializeComposerFileLink, type ComposerTrigger } from "./composerTrigger";
 
-// The composer's two autocomplete menus, built from what this PC's T3 server reports for the thread:
+// The composer's autocomplete menus, built from what this PC's T3 server reports for the thread:
 // `/` lists the built-in model picker, then the provider's own commands and skills
-// (apps/web/src/components/chat/useComposerMenuItems.ts), and `@` searches the project's files through
+// (apps/web/src/components/chat/useComposerMenuItems.ts), `$` lists only the skills, and `@` searches the project's files through
 // `projects.searchEntries` (apps/web/src/state/queries.ts, useComposerPathSearch). The composer draws
 // the rows and applies the pick; this holds the list, the search and the highlight.
 
@@ -86,7 +86,11 @@ export function useComposerMenu(options: ComposerMenuOptions): ComposerMenuState
   const dismissedHere =
     dismissed !== null && trigger !== null && dismissed.kind === trigger.kind && dismissed.rangeStart === trigger.rangeStart;
 
-  const open = trigger !== null && !dismissedHere && (trigger.kind !== "path" || projectId !== null);
+  const open =
+    trigger !== null &&
+    !dismissedHere &&
+    (trigger.kind !== "path" || projectId !== null) &&
+    (trigger.kind !== "skill" || (options.provider?.skills.length ?? 0) > 0);
 
   // The writer left the token: a later one is a new menu, not the one they closed.
   useEffect(() => {
@@ -120,9 +124,11 @@ export function useComposerMenu(options: ComposerMenuOptions): ComposerMenuState
     ? []
     : kind === "slash"
       ? matchSlashItems(slashItems(options.provider), trigger?.query ?? "")
-      : searched
-        ? search.entries.map(entryItem)
-        : [];
+      : kind === "skill"
+        ? matchSkillItems(options.provider?.skills ?? [], trigger?.query ?? "")
+        : searched
+          ? search.entries.map(entryItem)
+          : [];
 
   const remembered = highlight.key === key && highlight.itemId !== null && items.some((item) => item.id === highlight.itemId);
   const activeId = remembered ? highlight.itemId : (items[0]?.id ?? null);
@@ -131,9 +137,11 @@ export function useComposerMenu(options: ComposerMenuOptions): ComposerMenuState
   const emptyText =
     kind === "slash"
       ? "No matching command."
-      : loading
-        ? "Searching workspace files…"
-        : "No matching files or folders.";
+      : kind === "skill"
+        ? "No matching skill."
+        : loading
+          ? "Searching workspace files…"
+          : "No matching files or folders.";
 
   return {
     kind: open ? kind : null,
@@ -234,16 +242,74 @@ function matchSlashItems(items: ComposerMenuItem[], rawQuery: string): ComposerM
 /** A lower score ranks nearer; an exact name beats a prefix, a name match beats a description one. */
 function slashScore(item: ComposerMenuItem, query: string): number | null {
   const name = item.label.replace(/^\//, "").toLowerCase();
+  // `/full-send` finds `/skill:full-send` as nearly as its full label would.
+  const names = item.kind === "skill" ? [name, name.replace(/^skill:/, "")] : [name];
+  const nameScore = bestNameScore(names, query);
 
-  if (name === query) return 0;
-
-  if (name.startsWith(query)) return 1;
-
-  if (name.includes(query)) return 2;
+  if (nameScore !== null) return nameScore;
 
   if (item.description.toLowerCase().includes(query)) return 3;
 
   return null;
+}
+
+/** The nearest of the names: 0 exact, 1 prefix, 2 anywhere inside; null when none holds the query. */
+function bestNameScore(names: string[], query: string): number | null {
+  let best: number | null = null;
+
+  for (const name of names) {
+    const score = name === query ? 0 : name.startsWith(query) ? 1 : name.includes(query) ? 2 : null;
+
+    if (score !== null && (best === null || score < best)) best = score;
+  }
+
+  return best;
+}
+
+/** The `$` menu: only the provider's skills, nearest name first. */
+function matchSkillItems(skills: PanelProviderSkill[], rawQuery: string): ComposerMenuItem[] {
+  const query = rawQuery.trim().replace(/^\p{Sc}+/u, "").toLowerCase();
+
+  const ranked = skills.flatMap((skill) => {
+    const score = query === "" ? 0 : skillScore(skill, query);
+
+    return score === null ? [] : [{ item: skillItem(skill), score }];
+  });
+
+  return ranked.sort((left, right) => left.score - right.score).map((entry) => entry.item);
+}
+
+/** Name and display name first, then the description, then where the skill came from. */
+function skillScore(skill: PanelProviderSkill, query: string): number | null {
+  const names = [skill.name.toLowerCase()];
+
+  if (skill.displayName !== undefined) names.push(skill.displayName.toLowerCase());
+
+  const nameScore = bestNameScore(names, query);
+
+  if (nameScore !== null) return nameScore;
+
+  if (skillDescription(skill).toLowerCase().includes(query)) return 3;
+
+  if (skill.scope?.toLowerCase().includes(query) === true) return 4;
+
+  return null;
+}
+
+/** One row of the `$` menu, labelled with the sigil it was opened under. */
+function skillItem(skill: PanelProviderSkill): ComposerMenuItem {
+  const item: ComposerMenuItem = {
+    id: `skill:${skill.name}`,
+    kind: "skill",
+    label: `$${skill.displayName ?? skill.name}`,
+    description: skillDescription(skill),
+    insertion: `$${skill.name}`,
+    opensModelPicker: false,
+  };
+
+  if (skill.scope !== undefined) item.badge = skill.scope;
+
+  return item;
 }
 
 /** One row of T3's file menu: its basename, its folder, and the mention its pick inserts. */

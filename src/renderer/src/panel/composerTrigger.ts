@@ -1,9 +1,10 @@
 // T3's composer triggers, as its own editor reads them (packages/shared/src/composerTrigger.ts): the
 // whitespace-delimited token at the caret decides the menu. A token that starts with `/` lists commands
-// and skills, unless another slash or backslash makes it a path; one that starts with `@` searches the
+// and skills, unless another slash or backslash makes it a path; one that starts with a currency sign such
+// as `$` lists skills, unless a digit makes it an amount like `$50`; one that starts with `@` searches the
 // project's files. A suggestion replaces that token, as T3's own composer replaces it.
 
-export type ComposerTriggerKind = "slash" | "path";
+export type ComposerTriggerKind = "slash" | "skill" | "path";
 
 /** The composer's text after a pick, with where its caret goes. */
 export interface ComposerEdit {
@@ -48,6 +49,17 @@ export function detectComposerTrigger(text: string, caretInput: number): Compose
     if (/[/\\]/.test(text.slice(rangeStart + 1, end))) return null;
 
     return { kind: "slash", query: token.slice(1), rangeStart, rangeEnd: caret };
+  }
+
+  const currency = /^\p{Sc}/u.exec(token);
+
+  if (currency !== null) {
+    const query = token.slice(currency[0].length);
+
+    // A price such as `$50` or `$12.50` is text, not a skill.
+    if (/^\d/.test(query)) return null;
+
+    return { kind: "skill", query, rangeStart, rangeEnd: caret };
   }
 
   if (!token.startsWith("@")) return null;

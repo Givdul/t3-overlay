@@ -1,8 +1,8 @@
 import { FileText, Folder, Sparkles } from "lucide-react";
 import type { ComposerMenuItem, ComposerMenuState } from "./useComposerMenu";
 
-// The composer's suggestion drawer: T3's own `/` and `@` menus, compact enough for the panel. The
-// composer keeps the keyboard; hovering a row moves the highlight, and the pick is the composer's.
+// The composer's suggestion drawer: T3's own `/`, `$` and `@` menus, compact enough for the panel.
+// The composer keeps the keyboard; hovering a row moves the highlight, and the pick is the composer's.
 
 interface ComposerMenuProps {
   menu: ComposerMenuState;
@@ -14,7 +14,7 @@ export function ComposerMenu({ menu, onPick }: ComposerMenuProps) {
     <div className="absolute inset-x-2 bottom-full z-20 mb-1 overflow-hidden rounded-xl border border-[var(--t3-border)] bg-[var(--t3-popover)] shadow-xl shadow-black/40">
       <div
         role="listbox"
-        aria-label={menu.kind === "slash" ? "Commands" : "Files and folders"}
+        aria-label={menu.kind === "slash" ? "Commands" : menu.kind === "skill" ? "Skills" : "Files and folders"}
         data-composer-menu-list
         className="panel-scroll max-h-[min(14rem,50vh)] overflow-y-auto p-1"
       >
