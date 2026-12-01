@@ -15,8 +15,11 @@ export interface ModelCatalog {
   reportError(message: string | null): void;
 }
 
-/** Reads `server.getConfig`'s provider list and policy once per thread and project; main owns the socket and the token. */
-export function useModelCatalog(threadKey: string, projectId: string | null = null): ModelCatalog {
+/**
+ * Reads T3's provider list and policy once per thread, project and machine; main owns the socket and the
+ * token. `environmentId` names another machine's catalog, for a draft that starts its thread there.
+ */
+export function useModelCatalog(threadKey: string, projectId: string | null = null, environmentId: string | null = null): ModelCatalog {
   const [providers, setProviders] = useState<PanelModelProvider[] | null>(null);
   const [policy, setPolicy] = useState<PanelManagedPolicy | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -27,6 +30,8 @@ export function useModelCatalog(threadKey: string, projectId: string | null = nu
     const command: PanelThreadCommand = { type: "models" };
 
     if (projectId !== null) command.projectId = projectId;
+
+    if (environmentId !== null) command.environmentId = environmentId;
 
     void window.overlay.panel(command).then((reply) => {
       if (!live) return;
@@ -47,7 +52,7 @@ export function useModelCatalog(threadKey: string, projectId: string | null = nu
     return () => {
       live = false;
     };
-  }, [threadKey, projectId]);
+  }, [threadKey, projectId, environmentId]);
 
   return { providers, policy, error, reportError: setError };
 }

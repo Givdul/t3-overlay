@@ -3,6 +3,7 @@ import type {
   PanelAttachment,
   PanelCreateReply,
   PanelDraft,
+  PanelDraftCommand,
   PanelModelOption,
   PanelModelSelection,
   PanelProject,
@@ -17,12 +18,16 @@ export interface NewThreadDraft {
   /** Null until the server's answer arrives. */
   info: PanelDraft | null;
   error: string | null;
+  /** The machine the thread starts on: another machine's environmentId, or null for this PC. */
+  machine: string | null;
   project: PanelProject | null;
   model: PanelModelSelection | null;
   /** The permission mode the new thread starts in; the project's own default until the draft picks one. */
   runtimeMode: string | null;
   /** "default", or "plan" while the draft's plan toggle is on. */
   interactionMode: string;
+  /** Moves the draft to another machine, which reads that machine's projects and models afresh. */
+  selectMachine(environmentId: string | null): void;
   selectProject(project: PanelProject): void;
   selectModel(model: PanelModelSelection): void;
   /** Keeps the model's options, e.g. a reasoning effort, for the thread the draft creates. */
@@ -46,13 +51,20 @@ export function useDraftFocus(ready: boolean, handle: RefObject<{ focus(): void 
 export function useNewThreadDraft(active: boolean): NewThreadDraft {
   const [info, setInfo] = useState<PanelDraft | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [machine, setMachine] = useState<string | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [picked, setPicked] = useState<PanelModelSelection | null>(null);
   const [pickedRuntimeMode, setPickedRuntimeMode] = useState<string | null>(null);
   const [planMode, setPlanMode] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
-  // A draft opened again starts from the newest thread's project, not the last draft's pick.
+  // A draft opened again starts on this PC, as its first draft did.
+  useEffect(() => {
+    if (!active) setMachine(null);
+  }, [active]);
+
+  // A draft opened again, or moved to another machine, starts from the newest thread's project there,
+  // not the last draft's pick.
   useEffect(() => {
     if (!active) return;
 
@@ -64,7 +76,11 @@ export function useNewThreadDraft(active: boolean): NewThreadDraft {
     setPickedRuntimeMode(null);
     setPlanMode(false);
 
-    void window.overlay.panel({ type: "draft" }).then((reply) => {
+    const command: Extract<PanelDraftCommand, { type: "draft" }> = { type: "draft" };
+
+    if (machine !== null) command.environmentId = machine;
+
+    void window.overlay.panel(command).then((reply) => {
       if (!live) return;
 
       if (!reply.ok || !("draft" in reply)) {
@@ -80,7 +96,7 @@ export function useNewThreadDraft(active: boolean): NewThreadDraft {
     return () => {
       live = false;
     };
-  }, [active, attempt]);
+  }, [active, attempt, machine]);
 
   const project = info?.projects.find((candidate) => candidate.projectId === projectId) ?? info?.projects[0] ?? null;
 
@@ -100,7 +116,7 @@ export function useNewThreadDraft(active: boolean): NewThreadDraft {
 
     if (runtimeMode === null) return { ok: false, error: "T3 has no permission mode to start a thread in" };
 
-    return window.overlay.panel({
+    const command: Extract<PanelDraftCommand, { type: "create" }> = {
       type: "create",
       projectId: project.projectId,
       modelSelection: model,
@@ -108,16 +124,25 @@ export function useNewThreadDraft(active: boolean): NewThreadDraft {
       interactionMode,
       text,
       attachments,
-    });
+    };
+
+    if (machine !== null) command.environmentId = machine;
+
+    return window.overlay.panel(command);
   }
 
   return {
     info,
     error,
+    machine,
     project,
     model,
     runtimeMode,
     interactionMode,
+    selectMachine(next) {
+      // The draft's read resets the project and the picks once the other machine answers.
+      setMachine(next);
+    },
     selectProject(next) {
       setProjectId(next.projectId);
       // The new project's own defaults apply until the user picks a model or a mode again.

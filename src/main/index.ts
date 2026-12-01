@@ -875,6 +875,21 @@ async function draftCommand(command: PanelDraftCommand): Promise<PanelDraftReply
 
   if (server === null || local === null) return { ok: false, error: "T3 is not connected" };
 
+  // A draft for another machine goes through `/mcp`, which starts the thread there.
+  const environmentId = command.environmentId;
+
+  if (environmentId !== undefined && environmentId !== server.environmentId) {
+    if (remote === null) return { ok: false, error: "Remote machines are not connected" };
+
+    if (command.type === "draft") return remote.readDraft(environmentId);
+
+    const reply = await remote.launch({ ...command, environmentId });
+
+    if (reply.ok) openPanel({ environmentId, threadId: reply.threadId });
+
+    return reply;
+  }
+
   try {
     if (command.type === "draft") {
       // The draft starts a thread on this PC, so another machine's newest project is not its default.
@@ -905,6 +920,13 @@ async function draftCommand(command: PanelDraftCommand): Promise<PanelDraftReply
 
 handleHostWith("overlay:panel-command", (command: PanelCommand) => {
   if (command.type === "draft" || command.type === "create") return draftCommand(command);
+
+  // Another machine's catalog, for a draft that starts its thread there.
+  if (command.type === "models" && command.environmentId !== undefined && localServer !== null && command.environmentId !== localServer.environmentId) {
+    if (remote === null) return { ok: false as const, error: "Remote machines are not connected" };
+
+    return remote.catalog(command.environmentId);
+  }
 
   // An upload is this PC's whichever thread the composer has moved to: T3's `/mcp` route cannot delete
   // one, so a chip released after a switch to another machine's thread goes to the local panel.

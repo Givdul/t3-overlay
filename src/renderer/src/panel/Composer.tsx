@@ -62,6 +62,8 @@ interface ComposerProps {
   projectId: string | null;
   /** Whether `/` and `@` open T3's menus; another machine's thread offers neither. */
   composerMenus: boolean;
+  /** The other machine a draft starts its thread on, whose models the picker lists; null for this PC. */
+  environmentId?: string | null;
   /** The draft picks the model its new thread starts on; an open thread switches through main. */
   onPickModel?: (selection: PanelModelSelection) => void;
   /** The draft keeps the model's options for the thread it creates; an open thread writes through main. */
@@ -137,7 +139,7 @@ export function Composer(props: ComposerProps) {
 
   // The catalog is read once for the whole footer: the model list, the model's options, the provider's
   // permission modes, plan toggle, commands and skills all come from it.
-  const catalog = useModelCatalog(props.threadKey, props.projectId);
+  const catalog = useModelCatalog(props.threadKey, props.projectId, props.environmentId ?? null);
   const named = props.modelSelection === null ? null : findModel(catalog.providers, props.modelSelection);
   const planAllowed = props.interactionMode !== null && named?.provider.showInteractionModeToggle !== false;
   const planOn = props.interactionMode === "plan";

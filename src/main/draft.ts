@@ -111,6 +111,8 @@ export async function readDraft(local: LocalConnection, server: T3Server, source
       defaultRuntimeMode: config.settings?.defaultRuntimeMode ?? T3_DEFAULT_RUNTIME_MODE,
       attachmentUploads: server.attachmentUploads,
       voiceTranscription: server.voiceTranscription,
+      environmentId: server.environmentId,
+      remote: false,
     };
 
     return { ok: true, draft };

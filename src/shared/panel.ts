@@ -160,6 +160,10 @@ export interface PanelDraft {
   defaultRuntimeMode: string;
   attachmentUploads: PanelAttachmentUploads | null;
   voiceTranscription: boolean;
+  /** The machine the draft starts its thread on. */
+  environmentId: string;
+  /** Another machine's draft, read through `/mcp`: its composer has no menus and no uploads. */
+  remote: boolean;
 }
 
 /** A message attachment record, as T3 sends it (packages/contracts/src/chatAttachment.ts, ChatAttachment). */
@@ -448,7 +452,11 @@ export type PanelMessage =
 /** The new-thread draft's commands: main answers them without a thread, before one exists. */
 export type PanelDraftCommand =
   /** Reads the projects, the model and the capabilities the draft composer draws. */
-  | { type: "draft" }
+  | {
+      type: "draft";
+      /** Another machine's id; absent for this PC. */
+      environmentId?: string;
+    }
   /**
    * Creates a thread and its first turn, then main opens the panel on it. T3's own path for a draft
    * (packages/contracts/src/orchestrationV2.ts, launchThread; packages/client-runtime/src/operations/
@@ -456,6 +464,8 @@ export type PanelDraftCommand =
    */
   | {
       type: "create";
+      /** Another machine's id; absent for this PC. */
+      environmentId?: string;
       projectId: string;
       modelSelection: PanelModelSelection;
       /** The permission mode the new thread starts in, as its composer picked it. */
@@ -499,7 +509,12 @@ export type PanelThreadCommand =
    * The models, commands and skills the server offers, grouped by provider. `projectId` adds the skills
    * T3's own scan found in that project's checkout.
    */
-  | { type: "models"; projectId?: string }
+  | {
+      type: "models";
+      projectId?: string;
+      /** Another machine's catalog, for its new-thread draft; absent for this PC. */
+      environmentId?: string;
+    }
   /**
    * Searches the project's files for the composer's `@` menu (packages/contracts/src/project.ts,
    * ProjectSearchEntriesInput; apps/web/src/state/queries.ts, useComposerPathSearch).

@@ -9,8 +9,11 @@ const PROTOCOL_VERSION = "2025-06-18";
 /** A T3 that stops answering must not stall the poller that owns this client. */
 const REQUEST_TIMEOUT_MS = 20_000;
 
-/** One tool argument or `answers` record; the tools take ids, page sizes, flags and the answers map. */
-export type ToolArguments = Record<string, string | number | boolean | Record<string, string | string[]>>;
+/** One JSON value a tool takes: ids, page sizes, flags, lists and nested records such as a model selection. */
+type ToolValue = string | number | boolean | ToolValue[] | { [key: string]: ToolValue };
+
+/** A tool's arguments. */
+export type ToolArguments = Record<string, ToolValue>;
 
 /** T3 rejected the session, so the token it was opened with has to be minted again. */
 export class McpAuthExpiredError extends Error {}
@@ -74,6 +77,8 @@ export function openMcp(server: T3Server, token: string): Mcp {
   const endpoint = `${server.origin}/mcp`;
   let sessionId: string | null = null;
   let initialized = false;
+  /** The initialize in flight: parallel first calls share it, so they agree on one session id. */
+  let initializing: Promise<void> | null = null;
   let nextId = 0;
 
   async function post(message: JsonRpcRequest): Promise<Response> {
@@ -97,7 +102,15 @@ export function openMcp(server: T3Server, token: string): Mcp {
     });
   }
 
-  async function initialize(): Promise<void> {
+  function initialize(): Promise<void> {
+    initializing ??= handshake().finally(() => {
+      initializing = null;
+    });
+
+    return initializing;
+  }
+
+  async function handshake(): Promise<void> {
     const id = nextId++;
 
     const response = await post({
@@ -134,14 +147,20 @@ export function openMcp(server: T3Server, token: string): Mcp {
       if (!initialized) await initialize();
 
       const id = nextId++;
+      const usedSession = sessionId;
       const response = await post({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
 
       rejectExpired(response);
 
-      // T3 forgot the session: initialize once, then send the same call again.
+      // T3 forgot the session: initialize once, then send the same call again. A parallel call may
+      // already have replaced it; only the session this call used is dropped.
       if (response.status === 404 && attempt === 0) {
-        sessionId = null;
-        initialized = false;
+        if (sessionId === usedSession) {
+          sessionId = null;
+          initialized = false;
+        }
+
+        await response.body?.cancel();
         continue;
       }
 
