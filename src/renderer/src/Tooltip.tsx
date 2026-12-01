@@ -132,8 +132,8 @@ export function Tooltip({ side, shown, content }: { side: OverlayState["side"]; 
   const motion = MOTION[side];
 
   const state = shown.open
-    ? `duration-160 ${shown.entrance ? `starting:opacity-0 motion-safe:starting:scale-90 ${motion.enter}` : ""}`
-    : `duration-100 opacity-0 motion-safe:scale-96 ${motion.exit}`;
+    ? `duration-160 ${shown.entrance ? `starting:opacity-0 motion-safe:starting:scale-98 ${motion.enter}` : ""}`
+    : `duration-100 opacity-0 motion-safe:scale-98 ${motion.exit}`;
 
   return (
     <div
@@ -143,12 +143,12 @@ export function Tooltip({ side, shown, content }: { side: OverlayState["side"]; 
       style={{ top, maxWidth: TOOLTIP_MAX_WIDTH, ...(side === "left" ? { left: SIDEBAR_WIDTH + PANEL_GAP } : { right: SIDEBAR_WIDTH + PANEL_GAP }) }}
     >
       <div
-        className={`rounded-lg border border-t3-border bg-t3-popover px-2.5 py-1.5 shadow-lg shadow-black/40 transition-[opacity,translate,scale] ease-out ${motion.origin} ${state}`}
+        className={`rounded-md t3-dropdown-glass px-2.5 py-1.5 text-xs leading-snug shadow-xl shadow-black/25 transition-[opacity,translate,scale] ease-out ${motion.origin} ${state}`}
       >
-        <div className="line-clamp-2 text-xs font-medium text-t3-fg">{content.title}</div>
-        {content.detail && <div className="truncate text-[11px] text-t3-muted">{content.detail}</div>}
+        <div className="line-clamp-2 font-medium text-t3-fg">{content.title}</div>
+        {content.detail && <div className="truncate text-t3-muted">{content.detail}</div>}
         {content.notes?.map(({ text, color }) => (
-          <div key={text} className={`text-[11px] ${color}`}>
+          <div key={text} className={color}>
             {text}
           </div>
         ))}

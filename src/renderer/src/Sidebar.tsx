@@ -15,7 +15,7 @@ import { Tooltip, useTooltip, type TooltipContent } from "./Tooltip";
 /** Matches the slots' duration-220. */
 const SLIDE_MS = 220;
 
-const button = "relative flex size-9 shrink-0 items-center justify-center rounded-lg text-t3-muted hover:bg-t3-accent hover:text-t3-fg";
+const button = "relative flex size-9 shrink-0 items-center justify-center rounded-md text-t3-muted hover:bg-t3-accent hover:text-t3-fg";
 
 const pressable =
   "[transition:color_150ms_var(--default-transition-timing-function),background-color_150ms_var(--default-transition-timing-function),scale_160ms_var(--ease-out)] motion-safe:active:scale-96";
@@ -185,7 +185,7 @@ export function Sidebar({ state }: { state: OverlayState }) {
         return {
           title: "T3 overlay",
           detail: "Drag to move, right-click for settings",
-          notes: [...warnings, ...machineNotes].map((text) => ({ text, color: "text-amber-300" })),
+          notes: [...warnings, ...machineNotes].map((text) => ({ text, color: "text-[var(--t3-warning-foreground)]" })),
         };
       case "new":
         return { title: "New thread" };
@@ -220,7 +220,7 @@ export function Sidebar({ state }: { state: OverlayState }) {
             onContextMenu={() => window.overlay.setPopover(state.popover === "settings" ? null : "settings")}
           >
             <T3Wordmark className="h-3.5 w-auto" />
-            {warnings.length > 0 && <span className="absolute top-0.5 right-0.5 size-2 rounded-full bg-amber-300 ring-2 ring-t3-sidebar" />}
+            {warnings.length > 0 && <span className="absolute top-0.5 right-0.5 size-2 rounded-full bg-[var(--t3-warning-foreground)] ring-2 ring-t3-sidebar" />}
           </button>
 
           <button
@@ -238,7 +238,7 @@ export function Sidebar({ state }: { state: OverlayState }) {
             <div key={key} className={`${slot} ${leaving ? closing : "h-[42px]"}`}>
               <button
                 type="button"
-                className={`${button} ${pressable} text-t3-info! ${state.popover === "working" ? "bg-t3-accent" : ""}`}
+                className={`${button} ${pressable} text-[var(--t3-info-foreground)]! ${state.popover === "working" ? "bg-t3-accent ring-1 ring-t3-border/80 ring-inset" : ""}`}
                 aria-label={`${count} working`}
                 {...tooltip.anchor("working")}
                 onClick={() => window.overlay.setPopover(state.popover === "working" ? null : "working")}
@@ -274,7 +274,7 @@ export function Sidebar({ state }: { state: OverlayState }) {
               <div key={key} className={`${slot} justify-end ${leaving ? closing : "h-[42px]"}`} style={{ order }}>
                 <button
                   type="button"
-                  className={`${button} ${pressable} ${sameThread(state.panel, thread) ? "bg-t3-accent ring-1 ring-t3-fg/30" : ""}`}
+                  className={`${button} ${pressable} ${sameThread(state.panel, thread) ? "bg-t3-accent ring-1 ring-t3-border/80 ring-inset" : ""}`}
                   aria-label={thread.title}
                   {...tooltip.anchor(key)}
                   onClick={() => window.overlay.open(sameThread(state.panel, thread) ? null : thread)}

@@ -322,14 +322,15 @@ export function Panel({ state, style }: { state: OverlayState; style: CSSPropert
                 target={thread}
               />
             ) : (
-              <p className="py-2 text-center text-[11px] text-t3-muted">Loading the thread…</p>
+              <p className="py-2 text-center text-sm text-t3-muted">Loading the thread…</p>
             )}
           </div>
           <div aria-hidden style={{ height: canCompose && !folded ? "28px" : "12px" }} />
         </div>
 
         {reconnecting && (
-          <div className="pointer-events-none absolute top-2 left-1/2 z-10 -translate-x-1/2 rounded-full border border-[var(--t3-border)] bg-[var(--t3-popover)] px-2 py-[3px] text-[10px] font-medium text-t3-muted shadow-lg shadow-black/30">
+          <div className="pointer-events-none absolute top-2 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full t3-dropdown-glass px-2.5 py-1 text-xs text-t3-muted shadow-sm">
+            <ConnectionStatusDot />
             Reconnecting…
           </div>
         )}
@@ -338,10 +339,10 @@ export function Panel({ state, style }: { state: OverlayState; style: CSSPropert
           <button
             type="button"
             onClick={scrollToEnd}
-            title="Scroll to end"
-            className={`absolute bottom-3 ${side === "left" ? "right-3.5" : "left-3.5"} z-10 flex size-7 items-center justify-center rounded-full border border-[var(--t3-border)] bg-[var(--t3-popover)] text-t3-fg shadow-lg shadow-black/30`}
+            className="absolute bottom-3 left-1/2 z-10 inline-flex h-6 -translate-x-1/2 items-center gap-1.5 rounded-full t3-dropdown-glass px-2.5 text-xs text-t3-fg shadow-sm"
           >
-            <ArrowDown size={13} />
+            <ArrowDown className="size-3.5" />
+            Scroll to end
           </button>
         )}
       </div>
@@ -411,6 +412,16 @@ export function Panel({ state, style }: { state: OverlayState; style: CSSPropert
   );
 }
 
+/** T3's connection dot (apps/web ConnectionStatusDot), amber with a ping halo while it reconnects. */
+function ConnectionStatusDot() {
+  return (
+    <span className="relative inline-flex size-3 shrink-0 items-center justify-center" aria-hidden>
+      <span className="absolute inline-flex h-full w-full rounded-full bg-amber-400/60 motion-safe:animate-ping" />
+      <span className="relative inline-flex size-2 rounded-full bg-amber-400" />
+    </span>
+  );
+}
+
 /**
  * Two diagonal strokes in the bottom-right corner; the corner mirrors them on the left. White with a dark
  * outline, so they read over any game scenery when the chat background is fully transparent.
@@ -435,11 +446,10 @@ function outlineClass(outline: OverlaySettings["textOutline"]): string {
 function TitleRow({ title, target, machine }: { title: string; target: ThreadRef | null; machine: string | null }) {
   return (
     <div
-      className="flex h-[34px] shrink-0 items-center gap-2 truncate rounded-t-[12px] border border-[var(--t3-chat-border)] bg-[var(--t3-chat-bg)] pr-1.5 pl-3 text-[13px] font-semibold text-t3-fg"
-      style={{ borderBottomColor: "color-mix(in srgb, var(--t3-border) 50%, transparent)" }}
+      className="flex h-[34px] shrink-0 items-center gap-2 truncate rounded-t-[12px] border border-b-0 border-[var(--t3-chat-border)] bg-[var(--t3-chat-bg)] pr-1.5 pl-3 text-sm font-medium text-t3-fg/90"
     >
       <span className="min-w-0 flex-1 truncate">{title}</span>
-      {machine !== null && <span className="max-w-[45%] shrink-0 truncate text-[11px] font-normal text-t3-muted">{machine}</span>}
+      {machine !== null && <span className="max-w-[45%] shrink-0 truncate text-xs font-normal text-t3-muted">{machine}</span>}
       {target !== null && <OpenInT3 target={target} />}
     </div>
   );
@@ -453,20 +463,31 @@ function OpenInT3({ target }: { target: ThreadRef }) {
       title="Open in T3"
       aria-label="Open in T3"
       onClick={() => window.overlay.openInT3(target)}
-      className="flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-[11px] font-medium text-t3-muted transition-colors hover:bg-t3-accent hover:text-t3-fg"
+      className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-t3-muted transition-colors hover:bg-t3-accent hover:text-t3-fg"
     >
-      <ExternalLink size={12} />
+      <ExternalLink className="size-3.5" />
       Open in T3
     </button>
   );
 }
 
+/**
+ * The empty-state card, shaped like T3's empty slot. Its surface follows the bubble slider, so turning
+ * bubbles off leaves the words on the chat background.
+ */
+const emptyCard =
+  "flex flex-col items-center gap-1.5 rounded-xl border border-[var(--t3-chat-border)] bg-[color-mix(in_srgb,var(--t3-popover)_var(--t3-bubble-opacity),transparent)] px-5 py-6 text-center";
+
 function PlaceholderCard({ title, text, target }: { title: string; text: string; target: ThreadRef | null }) {
   return (
-    <div className="flex flex-col items-center gap-2 rounded-xl border border-[var(--t3-border)] bg-[var(--t3-popover)] p-4 text-center">
-      <p className="text-[13px] text-t3-fg">{title}</p>
-      <p className="text-[11px] text-t3-muted">{text}</p>
-      {target !== null && <OpenInT3 target={target} />}
+    <div className={emptyCard}>
+      <p className="text-base font-semibold text-t3-fg">{title}</p>
+      <p className="text-sm text-t3-muted">{text}</p>
+      {target !== null && (
+        <div className="mt-2">
+          <OpenInT3 target={target} />
+        </div>
+      )}
     </div>
   );
 }
@@ -475,12 +496,13 @@ function PlaceholderCard({ title, text, target }: { title: string; text: string;
 function DraftHint({ draft }: { draft: NewThreadDraft }) {
   if (draft.error !== null) {
     return (
-      <div className="flex flex-col items-center gap-2 rounded-xl border border-[var(--t3-border)] bg-[var(--t3-popover)] p-4 text-center">
-        <p className="text-[11px] whitespace-pre-wrap text-t3-muted">{draft.error}</p>
+      <div className={emptyCard}>
+        <p className="text-base font-semibold text-t3-fg">Couldn't load projects</p>
+        <p className="text-sm whitespace-pre-wrap text-t3-muted">{draft.error}</p>
         <button
           type="button"
           onClick={draft.retry}
-          className="rounded-md px-2 py-1 text-[11px] font-medium text-t3-fg transition-colors hover:bg-t3-accent"
+          className="mt-2 inline-flex h-6 items-center rounded-md px-2 text-xs font-medium text-t3-fg transition-colors hover:bg-t3-accent"
         >
           Try again
         </button>
@@ -488,13 +510,23 @@ function DraftHint({ draft }: { draft: NewThreadDraft }) {
     );
   }
 
-  if (draft.info === null) return <p className="py-2 text-center text-[11px] text-t3-muted">Loading projects…</p>;
+  if (draft.info === null) return <p className="py-2 text-center text-sm text-t3-muted">Loading projects…</p>;
 
   if (draft.info.projects.length === 0) {
-    return <p className="py-2 text-center text-[11px] text-t3-muted">T3 has no projects to start a thread in.</p>;
+    return (
+      <div className={emptyCard}>
+        <p className="text-base font-semibold text-t3-fg">No projects yet</p>
+        <p className="text-sm text-t3-muted">T3 has no projects to start a thread in.</p>
+      </div>
+    );
   }
 
-  return <p className="py-2 text-center text-[11px] text-t3-muted">Send a message to start the thread.</p>;
+  return (
+    <div className={emptyCard}>
+      <p className="text-base font-semibold text-t3-fg">New thread</p>
+      <p className="text-sm text-t3-muted">Send a message to start the thread.</p>
+    </div>
+  );
 }
 
 /** The open thread's send: a message into it, queued behind its run when one is active. */
