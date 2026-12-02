@@ -40,7 +40,7 @@ import { launchT3 } from "./launch";
 import { openLocal, type LocalConnection } from "./local";
 import { AuthExpiredError, type ThreadCommand } from "./rpc";
 import { snoozeChoices } from "./snooze";
-import { FLARE_HEIGHT, dragStep, latchedX, migratedLatchedEdge, shouldCollapse, silhouette, type DisplayArea } from "../shared/latch";
+import { FLARE_HEIGHT, dragStep, latchedX, migratedLatchedEdge, silhouette, type DisplayArea } from "../shared/latch";
 
 const persisted = loadPersisted();
 let config = loadConfig();
@@ -76,7 +76,6 @@ const state: OverlayState = {
   side: "left",
   // Settled against the displays once the app is ready, for a state.json saved before latching existed.
   latchedEdge: persisted.latchedEdge ?? null,
-  collapsed: false,
   sidebarOffsetY: 0,
   sidebarListHeight: persisted.sidebarListHeight,
   opacity: persisted.opacity,
@@ -115,12 +114,6 @@ function anchor() {
   return { displayId: display.id, x, y };
 }
 
-/** The pointer is over the sidebar, after the renderer's enter and leave delays. */
-let sidebarHovered = false;
-
-/** A move or a sidebar-edge drag is under way; a latched sidebar stays expanded through it. */
-let dragging = false;
-
 let laidOut = "";
 
 /** Sizes the window around the sidebar and its open surface. Returns whether the sidebar changed inside it. */
@@ -131,16 +124,7 @@ function layout(): boolean {
   const area = display.workArea;
   const side = state.latchedEdge ?? (a.x + SIDEBAR_WIDTH / 2 < area.x + area.width / 2 ? "left" : "right");
 
-  state.collapsed = shouldCollapse({
-    latchedEdge: state.latchedEdge,
-    autoCollapse: state.settings.autoCollapseLatched,
-    hovered: sidebarHovered,
-    panelOpen: state.panel !== null,
-    popoverOpen: state.popover !== null,
-    tooltipShown: extent.tooltip !== null,
-    dragging,
-  });
-  const box = silhouette(a, state.latchedEdge, state.collapsed, extent.sidebarHeight, area);
+  const box = silhouette(a, state.latchedEdge, extent.sidebarHeight, area);
 
   // A panel or popover slot is wider than any tooltip, so a tooltip only widens a bare sidebar.
   const slot = state.panel
@@ -161,7 +145,7 @@ function layout(): boolean {
   win.setBounds({ x: Math.round(x), y: Math.round(y), width, height: Math.round(height) });
   clipToSurfaces(width, box, display.scaleFactor);
 
-  const key = JSON.stringify([state.side, state.sidebarOffsetY, state.latchedEdge, state.collapsed]);
+  const key = JSON.stringify([state.side, state.sidebarOffsetY, state.latchedEdge]);
   const changed = key !== laidOut;
   laidOut = key;
 
@@ -177,7 +161,7 @@ let lastShape = "";
 function clipToSurfaces(width: number, box: { width: number; bodyHeight: number; flare: number }, scaleFactor: number) {
   // macOS has no window shapes. There the transparent gaps take clicks.
   if (!win || process.platform === "darwin") return;
-  // A latched box's rect spans its flares; the corners beside them are transparent but small.
+  // A latched box's rect spans its fillets; the corners beside them are transparent but small.
   const rects: Rectangle[] = [
     {
       x: state.side === "left" ? 0 : width - box.width,
@@ -662,17 +646,13 @@ function startDrag(kind: DragKind) {
   const area = screen.getDisplayNearestPoint(anchor0).workArea;
   const sidebarDrag = kind === "sidebar-top" || kind === "sidebar-bottom";
   // The body as it shows: a latched one is held inside its flares.
-  const top0 = silhouette(anchor0, state.latchedEdge, false, extent.sidebarHeight, area).bodyTop;
+  const top0 = silhouette(anchor0, state.latchedEdge, extent.sidebarHeight, area).bodyTop;
   const bottom0 = Math.min(top0 + extent.sidebarHeight, area.y + area.height);
   const grab = { x: anchor0.x - cursor0.x, y: top0 - cursor0.y };
 
   if (sidebarDrag) persisted.anchor = { ...anchor0, y: top0 };
   dragBottom = kind === "sidebar-top" ? bottom0 : null;
   sidebarDragging = sidebarDrag;
-  dragging = kind !== "resize";
-
-  // A drag from the collapsed notch expands it under the cursor.
-  if (dragging && layout()) broadcast();
   let last = cursor0;
   if (dragTimer) clearInterval(dragTimer);
   dragTimer = setInterval(() => {
@@ -711,12 +691,6 @@ function startDrag(kind: DragKind) {
 function endDrag() {
   if (dragTimer) clearInterval(dragTimer);
   dragTimer = null;
-
-  if (dragging) {
-    dragging = false;
-
-    if (layout()) broadcast();
-  }
 
   // Settle the height main sized the sidebar by, and pin the bottom a top-edge drag kept.
   if (sidebarDragging) {
@@ -893,14 +867,6 @@ onHost("overlay:drag-end", endDrag);
 
 onHost("overlay:hover", () => {
   if (win && !win.isFocused()) rememberForeground(win);
-});
-
-onHost("overlay:sidebar-hover", (_event, hovered: boolean) => {
-  if (hovered === sidebarHovered) return;
-
-  sidebarHovered = hovered;
-
-  if (layout()) broadcast();
 });
 
 onHost("overlay:escape", () => {

@@ -32,7 +32,6 @@ const api: OverlayApi = {
   dragStart: (kind) => ipcRenderer.send("overlay:drag-start", kind),
   dragEnd: () => ipcRenderer.send("overlay:drag-end"),
   hover: () => ipcRenderer.send("overlay:hover"),
-  sidebarHover: (hovered: boolean) => ipcRenderer.send("overlay:sidebar-hover", hovered),
   escape: () => ipcRenderer.send("overlay:escape"),
   sent: () => ipcRenderer.send("overlay:sent"),
 };

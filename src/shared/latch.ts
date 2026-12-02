@@ -1,17 +1,19 @@
-import { SIDEBAR_WIDTH, type OverlayState, type Side, type SidebarThread } from "./types";
+import { SIDEBAR_WIDTH, type Side } from "./types";
 
 /**
  * Pure geometry for the **Latched** sidebar: where it sits, how a drag snaps it onto a display's edge,
- * pulls it off, or carries it across a seam, and what the **Auto-collapse** notch shows. No Electron here,
- * so main and the renderer share it and it runs under plain Node.
+ * pulls it off, or carries it across a seam, and the outline it draws there. No Electron here, so main and
+ * the renderer share it and it runs under plain Node.
  */
 
-/** Height of each concave shoulder above and below a **Latched** body. */
-export const FLARE_HEIGHT = 20;
+/** Height of each concave fillet above and below a **Latched** body: its radius where it meets the screen edge. */
+export const FLARE_HEIGHT = 14;
 
-/** The **Auto-collapse** notch's width and its body's height, flares not included. */
-export const NOTCH_WIDTH = 12;
-export const NOTCH_HEIGHT = 84;
+/** Radius of a **Latched** body's two rounded inner corners. */
+export const CORNER_IN = 12;
+
+/** Bezier handle length for a quarter circle of radius 1. */
+const KAPPA = 0.5523;
 
 /** A **Floating** sidebar this close to a display's left or right edge latches onto it. */
 export const SNAP_DISTANCE = 24;
@@ -66,52 +68,23 @@ function clampFloating(point: Point, bodyHeight: number, area: Rect): Point {
   };
 }
 
-/** The notch's body top: centered on the expanded sidebar's midpoint, kept inside the work area. */
-export function notchTop(sidebarTop: number, sidebarHeight: number, area: Rect): number {
-  return clampLatchedTop(sidebarTop + sidebarHeight / 2 - NOTCH_HEIGHT / 2, NOTCH_HEIGHT, area);
-}
-
-/** Where the sidebar box sits and how big it is: the notch when collapsed, the body plus its flares when latched. */
+/** Where the sidebar box sits and how big it is: the body, plus its fillets when latched. */
 export interface Silhouette {
   /** Screen x of the box's left edge. */
   x: number;
-  /** Screen y of the body's top; a latched box's flares reach `FLARE_HEIGHT` above and below it. */
+  /** Screen y of the body's top; a latched box's fillets reach `FLARE_HEIGHT` above and below it. */
   bodyTop: number;
   bodyHeight: number;
   width: number;
   flare: number;
 }
 
-export function silhouette(anchor: Point, edge: Side | null, collapsed: boolean, sidebarHeight: number, area: Rect): Silhouette {
+export function silhouette(anchor: Point, edge: Side | null, sidebarHeight: number, area: Rect): Silhouette {
   if (edge === null) return { x: anchor.x, bodyTop: anchor.y, bodyHeight: sidebarHeight, width: SIDEBAR_WIDTH, flare: 0 };
 
-  const width = collapsed ? NOTCH_WIDTH : SIDEBAR_WIDTH;
-  const x = edge === "left" ? area.x : area.x + area.width - width;
+  const bodyTop = clampLatchedTop(anchor.y, sidebarHeight, area);
 
-  if (collapsed) return { x, bodyTop: notchTop(anchor.y, sidebarHeight, area), bodyHeight: NOTCH_HEIGHT, width, flare: FLARE_HEIGHT };
-
-  return { x, bodyTop: clampLatchedTop(anchor.y, sidebarHeight, area), bodyHeight: sidebarHeight, width, flare: FLARE_HEIGHT };
-}
-
-/** Whether the latched sidebar rests as the notch. Any open surface, tooltip, hover or drag keeps it expanded. */
-export function shouldCollapse(input: {
-  latchedEdge: Side | null;
-  autoCollapse: boolean;
-  hovered: boolean;
-  panelOpen: boolean;
-  popoverOpen: boolean;
-  tooltipShown: boolean;
-  dragging: boolean;
-}): boolean {
-  return (
-    input.latchedEdge !== null &&
-    input.autoCollapse &&
-    !input.hovered &&
-    !input.panelOpen &&
-    !input.popoverOpen &&
-    !input.tooltipShown &&
-    !input.dragging
-  );
+  return { x: latchedX(area, edge), bodyTop, bodyHeight: sidebarHeight, width: SIDEBAR_WIDTH, flare: FLARE_HEIGHT };
 }
 
 /**
@@ -193,34 +166,33 @@ function center(topLeft: Point, height: number): Point {
   return { x: topLeft.x + SIDEBAR_WIDTH / 2, y: topLeft.y + height / 2 };
 }
 
-/** The collapsed notch's grip, by strict priority: failed, then waiting on the user, working, unread, idle. */
-export type GripTone = "failed" | "attention" | "working" | "unread" | "idle" | "offline";
-
-export function gripTone(state: Pick<OverlayState, "threads" | "working" | "unread" | "t3">): GripTone {
-  const threads: SidebarThread[] = [...state.threads, ...state.working];
-
-  if (threads.some((thread) => thread.state === "failed")) return "failed";
-
-  if (threads.some((thread) => thread.state === "approval" || thread.state === "input")) return "attention";
-
-  if (threads.some((thread) => thread.state === "working")) return "working";
-
-  if (state.unread.length > 0) return "unread";
-
-  return state.t3 === "connected" ? "idle" : "offline";
-}
-
 /**
- * One concave shoulder, drawn for a right-edge latch with the screen edge at x = `width` and the body
- * below y = `FLARE_HEIGHT`. It leaves the screen edge vertically and meets the body's inner side vertically,
- * so it tapers into the edge like a side-mounted Dynamic Island. Left edges and bottom shoulders flip it.
+ * The whole **Latched** outline, fillets and body in one path, for a right-edge latch with the screen edge at
+ * x = `width` and the body from y = `FLARE_HEIGHT` down `bodyHeight`. Each fillet leaves the screen edge
+ * vertically and turns a quarter circle into a horizontal bridge; the body's inner corners are rounded.
+ * Left edges mirror it. `fill` closes along the screen edge. `stroke` stays open there and sits half a pixel
+ * inside the fill, so its 1px line lands on whole pixels.
  */
-export function flarePaths(width: number) {
-  const half = FLARE_HEIGHT / 2;
+export function latchedPaths(width: number, bodyHeight: number) {
+  const ro = FLARE_HEIGHT;
+  const ri = CORNER_IN;
+  const total = bodyHeight + 2 * ro;
 
-  return {
-    fill: `M ${width} 0 C ${width} ${half} 0 ${half} 0 ${FLARE_HEIGHT} L ${width} ${FLARE_HEIGHT} Z`,
-    // Half a pixel in, so the 1px stroke lines up with the body's 1px inner border.
-    stroke: `M ${width} 0 C ${width} ${half} 0.5 ${half} 0.5 ${FLARE_HEIGHT}`,
+  const outline = (inset: number) => {
+    const top = ro + inset;
+    const bottom = ro + bodyHeight - inset;
+
+    return [
+      `M ${width} 0`,
+      `C ${width} ${ro * KAPPA} ${width - ro * (1 - KAPPA)} ${top} ${width - ro} ${top}`,
+      `L ${inset + ri} ${top}`,
+      `C ${inset + ri * (1 - KAPPA)} ${top} ${inset} ${top + ri * (1 - KAPPA)} ${inset} ${top + ri}`,
+      `L ${inset} ${bottom - ri}`,
+      `C ${inset} ${bottom - ri * (1 - KAPPA)} ${inset + ri * (1 - KAPPA)} ${bottom} ${inset + ri} ${bottom}`,
+      `L ${width - ro} ${bottom}`,
+      `C ${width - ro * (1 - KAPPA)} ${bottom} ${width} ${total - ro * KAPPA} ${width} ${total}`,
+    ].join(" ");
   };
+
+  return { fill: `${outline(0)} Z`, stroke: outline(0.5) };
 }

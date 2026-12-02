@@ -10,10 +10,10 @@ import {
   type OverlayState,
   type Side,
 } from "../../shared/types";
-import { FLARE_HEIGHT, NOTCH_HEIGHT, NOTCH_WIDTH, flarePaths, gripTone, type GripTone } from "../../shared/latch";
+import { FLARE_HEIGHT, latchedPaths } from "../../shared/latch";
 import { ProjectGlyph, StateBadge, threadTooltip } from "./ThreadIcon";
 import { Tooltip, useTooltip, type TooltipContent } from "./Tooltip";
-import { useSidebarHover } from "./useSidebarHover";
+import { useBorderHeight } from "./useBorderHeight";
 
 /** Matches the slots' duration-220. */
 const SLIDE_MS = 220;
@@ -126,51 +126,26 @@ function startMove(event: MouseEvent) {
 }
 
 /**
- * A concave shoulder of the **Latched** silhouette, above or below the body. Drawn for a right-edge latch
- * and mirrored for the left; its stroke continues the body's inner border and stops at the screen edge.
+ * The **Latched** silhouette behind the body: fillets into the screen edge above and below, the body's rounded
+ * inner corners, and the border on every side but the screen's, drawn as one path so nothing seams. Drawn for a
+ * right-edge latch and mirrored for the left. It spans the body's border box and both fillets.
  */
-function Flare({ edge, width, at }: { edge: Side; width: number; at: "top" | "bottom" }) {
-  const { fill, stroke } = flarePaths(width);
-  const flip = `${edge === "left" ? "-scale-x-100" : ""} ${at === "bottom" ? "-scale-y-100" : ""}`;
-  // Span the parent's border box so the curve meets its 1px inner border with no step.
-  const span = edge === "right" ? "-left-px right-0" : "left-0 -right-px";
+function LatchedBackdrop({ edge, bodyHeight }: { edge: Side; bodyHeight: number }) {
+  const { fill, stroke } = latchedPaths(SIDEBAR_WIDTH, bodyHeight);
+  const height = bodyHeight + 2 * FLARE_HEIGHT;
 
   return (
     <svg
       aria-hidden
-      className={`absolute overflow-visible ${span} ${at === "top" ? "bottom-full" : "top-full"} ${flip}`}
-      width={width}
-      height={FLARE_HEIGHT}
-      viewBox={`0 0 ${width} ${FLARE_HEIGHT}`}
-      preserveAspectRatio="none"
+      className={`absolute -z-10 overflow-visible ${edge === "left" ? "-scale-x-100" : ""}`}
+      style={{ top: -1 - FLARE_HEIGHT, left: -1 }}
+      width={SIDEBAR_WIDTH}
+      height={height}
+      viewBox={`0 0 ${SIDEBAR_WIDTH} ${height}`}
     >
       <path d={fill} className="fill-t3-sidebar" />
-      <path d={stroke} fill="none" className="stroke-t3-border" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+      <path d={stroke} fill="none" className="stroke-t3-border" strokeWidth={1} />
     </svg>
-  );
-}
-
-const GRIP: Record<GripTone, string> = {
-  failed: "bg-[var(--t3-error-foreground)]",
-  attention: "bg-[var(--t3-warning-foreground)]",
-  working: "grip-pulse bg-[var(--t3-info-foreground)]",
-  unread: "bg-[var(--t3-info-foreground)]",
-  idle: "bg-t3-muted/60",
-  offline: "bg-t3-muted/25",
-};
-
-/** The collapsed notch: one grip line in the most urgent state's color. Dragging it moves the sidebar. */
-function Notch({ state }: { state: OverlayState }) {
-  const tone = gripTone(state);
-
-  return (
-    <div
-      role="presentation"
-      className={`flex h-full items-center justify-center transition-opacity duration-150 starting:opacity-0 ${state.locked ? "cursor-default" : "cursor-grab active:cursor-grabbing"}`}
-      onMouseDown={startMove}
-    >
-      <span className={`h-7 w-[3px] rounded-full transition-colors ${GRIP[tone]}`} />
-    </div>
   );
 }
 
@@ -258,129 +233,104 @@ export function Sidebar({ state }: { state: OverlayState }) {
   };
 
   const tip = tooltip.shown && tipFor(tooltip.shown.id);
-  const hover = useSidebarHover();
   const edge = state.latchedEdge;
-  const width = state.collapsed ? NOTCH_WIDTH : SIDEBAR_WIDTH;
   const flare = edge === null ? 0 : FLARE_HEIGHT;
+  const body = useBorderHeight(settledHeight);
 
-  // Floating, the sidebar is a rounded card. Latched, it is flush on the screen edge with no border there,
-  // its shoulders flaring into the edge above and below.
-  const body =
-    edge === null
-      ? "rounded-2xl border border-t3-border"
-      : `${edge === "left" ? "border-r" : "border-l"} border-t3-border transition-[width] duration-150 ease-out motion-reduce:transition-none`;
+  // Floating, the sidebar is a rounded card. Latched, the shape behind it draws the fill and border, flush on
+  // the screen edge; the body keeps a transparent border so both measure the same.
+  const look = edge === null ? "rounded-2xl border border-t3-border bg-t3-sidebar" : "isolate border border-transparent";
 
   return (
     <>
       <div
-        className={`absolute flex flex-col bg-t3-sidebar ${body}`}
-        style={{
-          top: state.sidebarOffsetY,
-          left,
-          right,
-          width,
-          height: state.collapsed ? NOTCH_HEIGHT : undefined,
-          maxHeight: `calc(100% - ${state.sidebarOffsetY + flare}px)`,
-        }}
-        {...hover}
+        ref={body.ref}
+        className={`absolute flex flex-col ${look}`}
+        style={{ top: state.sidebarOffsetY, left, right, width: SIDEBAR_WIDTH, maxHeight: `calc(100% - ${state.sidebarOffsetY + flare}px)` }}
       >
-        {edge !== null && (
-          <>
-            <Flare edge={edge} width={width} at="top" />
-            <Flare edge={edge} width={width} at="bottom" />
-          </>
-        )}
-        {state.collapsed ? (
-          <Notch state={state} />
-        ) : (
-          <>
-            {/* Out of the notch, the icons fade in as the body widens. */}
-            <div
-              className={`flex min-h-0 flex-col items-center overflow-y-auto px-2 py-2 [scrollbar-width:none] ${edge === null ? "" : "transition-opacity duration-150 starting:opacity-0"}`}
-            >
+        {edge !== null && <LatchedBackdrop edge={edge} bodyHeight={body.height} />}
+        <div className="flex min-h-0 flex-col items-center overflow-y-auto p-1 [scrollbar-width:none]">
+          <button
+            type="button"
+            className={`${button} transition-colors ${state.t3 === "connected" ? "text-t3-fg" : "opacity-40"} ${state.locked ? "cursor-default" : "cursor-grab active:cursor-grabbing"}`}
+            aria-label="T3 overlay"
+            {...tooltip.anchor("logo")}
+            onMouseDown={startMove}
+            onContextMenu={() => window.overlay.setPopover(state.popover === "settings" ? null : "settings")}
+          >
+            <T3Wordmark className="h-3.5 w-auto" />
+            {warnings.length > 0 && <span className="absolute top-0.5 right-0.5 size-2 rounded-full bg-[var(--t3-warning-foreground)] ring-2 ring-t3-sidebar" />}
+          </button>
+
+          <button
+            type="button"
+            className={`${button} ${pressable} my-1`}
+            aria-label="New thread"
+            {...tooltip.anchor("new")}
+            disabled={state.t3 !== "connected"}
+            onClick={() => window.overlay.open(NEW_THREAD)}
+          >
+            <Plus size={18} />
+          </button>
+
+          {working.slots.map(({ key, item: count, leaving }) => (
+            <div key={key} className={`${slot} ${leaving ? closing : "h-[42px]"}`}>
               <button
                 type="button"
-                className={`${button} transition-colors ${state.t3 === "connected" ? "text-t3-fg" : "opacity-40"} ${state.locked ? "cursor-default" : "cursor-grab active:cursor-grabbing"}`}
-                aria-label="T3 overlay"
-                {...tooltip.anchor("logo")}
-                onMouseDown={startMove}
-                onContextMenu={() => window.overlay.setPopover(state.popover === "settings" ? null : "settings")}
+                className={`${button} ${pressable} text-[var(--t3-info-foreground)]! ${state.popover === "working" ? "bg-t3-accent ring-1 ring-t3-border/80 ring-inset" : ""}`}
+                aria-label={`${count} working`}
+                {...tooltip.anchor("working")}
+                onClick={() => window.overlay.setPopover(state.popover === "working" ? null : "working")}
               >
-                <T3Wordmark className="h-3.5 w-auto" />
-                {warnings.length > 0 && <span className="absolute top-0.5 right-0.5 size-2 rounded-full bg-[var(--t3-warning-foreground)] ring-2 ring-t3-sidebar" />}
+                <CircleDashed size={24} strokeWidth={1.5} />
+                {/* pb-0.5 lifts the 9px-tall digits 1px, so they sit 0.5px above the ring's center instead of 0.5px below. */}
+                <span className="absolute inset-0 flex items-center justify-center pb-0.5 text-xs font-bold tabular-nums">{count}</span>
               </button>
-
-              <button
-                type="button"
-                className={`${button} ${pressable} my-1.5`}
-                aria-label="New thread"
-                {...tooltip.anchor("new")}
-                disabled={state.t3 !== "connected"}
-                onClick={() => window.overlay.open(NEW_THREAD)}
-              >
-                <Plus size={18} />
-              </button>
-
-              {working.slots.map(({ key, item: count, leaving }) => (
-                <div key={key} className={`${slot} ${leaving ? closing : "h-[42px]"}`}>
-                  <button
-                    type="button"
-                    className={`${button} ${pressable} text-[var(--t3-info-foreground)]! ${state.popover === "working" ? "bg-t3-accent ring-1 ring-t3-border/80 ring-inset" : ""}`}
-                    aria-label={`${count} working`}
-                    {...tooltip.anchor("working")}
-                    onClick={() => window.overlay.setPopover(state.popover === "working" ? null : "working")}
-                  >
-                    <CircleDashed size={24} strokeWidth={1.5} />
-                    {/* pb-0.5 lifts the 9px-tall digits 1px, so they sit 0.5px above the ring's center instead of 0.5px below. */}
-                    <span className="absolute inset-0 flex items-center justify-center pb-0.5 text-xs font-bold tabular-nums">{count}</span>
-                  </button>
-                </div>
-              ))}
-
-              {divider.slots.map(({ key, leaving }) => (
-                <div key={key} className={`${slot} ${leaving ? closing : "h-[5px]"}`}>
-                  <div className="my-0.5 h-px w-6 shrink-0 bg-t3-border" />
-                </div>
-              ))}
-
-              {/* The chosen height fits; the rest scroll. The side and bottom padding keep state badges from being clipped.
-                  Each slot holds the gap above its icon, so the list starts at the divider and clips its top 2px,
-                  where it started when the gap sat outside it. */}
-              <div
-                className="-mx-1 -mb-1 flex shrink-0 flex-col overflow-y-auto px-1 pb-1 [clip-path:inset(2px_0_0)] [scrollbar-width:none]"
-                style={{
-                  maxHeight: state.sidebarListHeight + 4,
-                  maskImage: moreBelow ? "linear-gradient(to bottom, black calc(100% - 18px), transparent)" : undefined,
-                }}
-                onScroll={(event) => {
-                  const list = event.currentTarget;
-                  setScrolledToEnd(list.scrollTop + list.clientHeight >= list.scrollHeight - 2);
-                }}
-              >
-                {threads.slots.map(({ key, item: thread, order, leaving }) => (
-                  <div key={key} className={`${slot} justify-end ${leaving ? closing : "h-[42px]"}`} style={{ order }}>
-                    <button
-                      type="button"
-                      className={`${button} ${pressable} ${sameThread(state.panel, thread) ? "bg-t3-accent ring-1 ring-t3-border/80 ring-inset" : ""}`}
-                      aria-label={thread.title}
-                      {...tooltip.anchor(key)}
-                      onClick={() => window.overlay.open(sameThread(state.panel, thread) ? null : thread)}
-                      onContextMenu={() => window.overlay.threadMenu(thread)}
-                    >
-                      <ProjectGlyph icon={thread.icon} size={26} />
-                      <StateBadge key={thread.state} state={thread.state} unread={state.unread.some((ref) => sameThread(ref, thread))} />
-                    </button>
-                  </div>
-                ))}
-              </div>
             </div>
-            {/* With no threads there is no list to resize, and a stray drag would save it at one row. */}
-            {!state.locked && state.threads.length > 0 && (
-              <>
-                <SidebarEdge kind="sidebar-top" />
-                <SidebarEdge kind="sidebar-bottom" />
-              </>
-            )}
+          ))}
+
+          {divider.slots.map(({ key, leaving }) => (
+            <div key={key} className={`${slot} ${leaving ? closing : "h-[5px]"}`}>
+              <div className="my-0.5 h-px w-6 shrink-0 bg-t3-border" />
+            </div>
+          ))}
+
+          {/* The chosen height fits; the rest scroll. The side and bottom padding keep state badges from being clipped.
+              Each slot holds the gap above its icon, so the list starts at the divider and clips its top 2px,
+              where it started when the gap sat outside it. */}
+          <div
+            className="-mx-1 -mb-1 flex shrink-0 flex-col overflow-y-auto px-1 pb-1 [clip-path:inset(2px_0_0)] [scrollbar-width:none]"
+            style={{
+              maxHeight: state.sidebarListHeight + 4,
+              maskImage: moreBelow ? "linear-gradient(to bottom, black calc(100% - 18px), transparent)" : undefined,
+            }}
+            onScroll={(event) => {
+              const list = event.currentTarget;
+              setScrolledToEnd(list.scrollTop + list.clientHeight >= list.scrollHeight - 2);
+            }}
+          >
+            {threads.slots.map(({ key, item: thread, order, leaving }) => (
+              <div key={key} className={`${slot} justify-end ${leaving ? closing : "h-[42px]"}`} style={{ order }}>
+                <button
+                  type="button"
+                  className={`${button} ${pressable} ${sameThread(state.panel, thread) ? "bg-t3-accent ring-1 ring-t3-border/80 ring-inset" : ""}`}
+                  aria-label={thread.title}
+                  {...tooltip.anchor(key)}
+                  onClick={() => window.overlay.open(sameThread(state.panel, thread) ? null : thread)}
+                  onContextMenu={() => window.overlay.threadMenu(thread)}
+                >
+                  <ProjectGlyph icon={thread.icon} size={26} />
+                  <StateBadge key={thread.state} state={thread.state} unread={state.unread.some((ref) => sameThread(ref, thread))} />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+        {/* With no threads there is no list to resize, and a stray drag would save it at one row. */}
+        {!state.locked && state.threads.length > 0 && (
+          <>
+            <SidebarEdge kind="sidebar-top" />
+            <SidebarEdge kind="sidebar-bottom" />
           </>
         )}
       </div>

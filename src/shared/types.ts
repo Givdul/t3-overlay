@@ -66,9 +66,7 @@ export interface OverlayState {
   side: Side;
   /** The work-area edge the sidebar is **Latched** to, or null while it is **Floating**. */
   latchedEdge: Side | null;
-  /** Whether the **Latched** sidebar rests as its **Auto-collapse** notch. Main decides; the window is sized to it. */
-  collapsed: boolean;
-  /** Top of the sidebar's body in the window. A latched body's flares reach above and below it. */
+  /** Top of the sidebar's body in the window. A latched body's fillets reach above and below it. */
   sidebarOffsetY: number;
   /** Height in pixels of the thread list. With fewer threads, the sidebar is only as tall as they are. */
   sidebarListHeight: number;
@@ -95,8 +93,6 @@ export interface OverlaySettings {
   compactComposer: boolean;
   /** Opacity, 0 to 1, of the bubbles behind your messages and the agent's. 0 draws no bubbles. */
   bubbles: number;
-  /** **Auto-collapse**: an idle **Latched** sidebar shrinks to a slim notch on its edge. */
-  autoCollapseLatched: boolean;
 }
 
 export const DEFAULT_SETTINGS: OverlaySettings = {
@@ -106,7 +102,6 @@ export const DEFAULT_SETTINGS: OverlaySettings = {
   textOutline: "off",
   compactComposer: true,
   bubbles: 1,
-  autoCollapseLatched: true,
 };
 
 /** Content-sized heights the renderer measures. Main sizes and shapes the window by them. */
@@ -132,13 +127,14 @@ export type Popover = "working" | "settings";
 
 export type DragKind = "move" | "resize" | "sidebar-top" | "sidebar-bottom";
 
-export const SIDEBAR_WIDTH = 52;
+/** A 36px icon button, 4px of padding and a 1px border on each side. */
+export const SIDEBAR_WIDTH = 46;
 
 /** A 36px icon button and one 6px gap. Must match the h-[42px] slot class in Sidebar.tsx. Each item's slot owns its gap, so a slot opening or closing never jumps. One row is also the shortest the resized list gets. */
 export const SIDEBAR_SLOT_HEIGHT = 42;
 
 /** Border, padding, the logo and the new-thread button with their gaps. */
-export const SIDEBAR_FIXED_HEIGHT = 2 + 8 + 36 + 6 + 36 + 6 + 8;
+export const SIDEBAR_FIXED_HEIGHT = 2 + 4 + 36 + 4 + 36 + 4 + 4;
 
 /** Must match the divider's h-[5px] slot class in Sidebar.tsx. */
 export const SIDEBAR_DIVIDER_HEIGHT = 5;
@@ -146,7 +142,7 @@ export const SIDEBAR_DIVIDER_HEIGHT = 5;
 export const PANEL_GAP = 6;
 export const POPOVER_SIZE: Record<Popover, { width: number; height: number }> = {
   working: { width: 260, height: 300 },
-  settings: { width: 250, height: 362 },
+  settings: { width: 250, height: 332 },
 };
 export const PANEL_MIN = { width: 360, height: 300 };
 

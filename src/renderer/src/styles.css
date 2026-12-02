@@ -104,20 +104,6 @@ body {
   }
 }
 
-/* The collapsed notch's grip breathes while a thread works. It is the only motion on the notch, and it stops
-   once nothing works. Under reduced motion it stays at full strength. */
-@media (prefers-reduced-motion: no-preference) {
-  .grip-pulse {
-    animation: grip-pulse 1.8s ease-in-out infinite;
-  }
-}
-
-@keyframes grip-pulse {
-  50% {
-    opacity: 0.4;
-  }
-}
-
 /* T3's live tool label: a highlight sweeps through the text while the step runs. Under reduced motion the
    label stays in full foreground so it remains distinct from finished secondary-tone rows; under a text
    outline the gradient fill would let the shadow show through, so only opacity breathes. */

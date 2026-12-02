@@ -11,7 +11,3 @@ _Avoid_: docked, pinned, snapped-state
 **Floating**:
 Detached rounded card positioned freely anywhere within a display's `workArea`.
 _Avoid_: undocked, freeform
-
-**Auto-collapse**:
-Behavior where a latched sidebar shrinks to a slim edge notch when idle (not hovered, no panel/popover open, and not being dragged), expanding on hover or when a surface opens.
-_Avoid_: auto-hide, minimized
