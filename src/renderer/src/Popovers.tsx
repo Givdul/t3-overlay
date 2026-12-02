@@ -107,6 +107,11 @@ export function SettingsPopover({ state, style }: { state: OverlayState; style: 
     <Surface side={state.side} className="flex flex-col gap-3 p-3" style={style}>
       <Toggle label="Lock position" checked={state.locked} onChange={(locked) => window.overlay.setLocked(locked)} />
       <Toggle
+        label="Auto-collapse when latched"
+        checked={settings.autoCollapseLatched}
+        onChange={(autoCollapseLatched) => window.overlay.setSettings({ autoCollapseLatched })}
+      />
+      <Toggle
         label="Title in composer"
         checked={settings.titleInComposer}
         onChange={(titleInComposer) => window.overlay.setSettings({ titleInComposer })}

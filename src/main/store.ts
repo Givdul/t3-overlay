@@ -6,6 +6,7 @@ import {
   SIDEBAR_SLOT_HEIGHT,
   TEXT_OUTLINES,
   type OverlaySettings,
+  type Side,
   type TextOutline,
   type ThreadRef,
 } from "../shared/types";
@@ -13,6 +14,11 @@ import {
 export interface Persisted {
   /** Sidebar top-left in screen DIPs, tied to the display it was placed on. */
   anchor: { displayId: number; x: number; y: number } | null;
+  /**
+   * The edge the sidebar is **Latched** to, null while **Floating**. Undefined in a state.json saved before
+   * latching existed: main settles it against the displays once they can be read.
+   */
+  latchedEdge: Side | null | undefined;
   panelSize: { width: number; height: number };
   /** Height in pixels of the thread list. */
   sidebarListHeight: number;
@@ -28,6 +34,8 @@ export interface Config {
 
 const DEFAULT_PERSISTED: Persisted = {
   anchor: null,
+  // A fresh install starts on the middle of the primary display's right edge.
+  latchedEdge: "right",
   panelSize: { width: 440, height: 560 },
   // Five rows, as the thread list was before it took a pixel height.
   sidebarListHeight: 5 * SIDEBAR_SLOT_HEIGHT,
@@ -53,10 +61,14 @@ function readJson<T extends object>(path: string, fallback: T): T {
 }
 
 export function loadPersisted(): Persisted {
-  const persisted = readJson(statePath(), DEFAULT_PERSISTED);
+  const saved = existsSync(statePath());
+  const stored = readJson<Partial<Persisted>>(statePath(), {});
+  const persisted: Persisted = { ...DEFAULT_PERSISTED, ...stored };
   const settings = { ...DEFAULT_SETTINGS, ...persisted.settings };
+  // The default only fits a fresh install; a saved position keeps its place until main checks it against its display.
+  const latchedEdge = saved && !("latchedEdge" in stored) ? undefined : persisted.latchedEdge;
 
-  return { ...persisted, settings: { ...settings, textOutline: parseTextOutline(settings.textOutline) } };
+  return { ...persisted, latchedEdge, settings: { ...settings, textOutline: parseTextOutline(settings.textOutline) } };
 }
 
 /** Before "Thick" existed, the outline was a boolean: true was today's "thin". */

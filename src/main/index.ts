@@ -40,6 +40,7 @@ import { launchT3 } from "./launch";
 import { openLocal, type LocalConnection } from "./local";
 import { AuthExpiredError, type ThreadCommand } from "./rpc";
 import { snoozeChoices } from "./snooze";
+import { FLARE_HEIGHT, dragStep, latchedX, migratedLatchedEdge, shouldCollapse, silhouette, type DisplayArea } from "../shared/latch";
 
 const persisted = loadPersisted();
 let config = loadConfig();
@@ -73,6 +74,9 @@ const state: OverlayState = {
   popover: null,
   remoteControl: false,
   side: "left",
+  // Settled against the displays once the app is ready, for a state.json saved before latching existed.
+  latchedEdge: persisted.latchedEdge ?? null,
+  collapsed: false,
   sidebarOffsetY: 0,
   sidebarListHeight: persisted.sidebarListHeight,
   opacity: persisted.opacity,
@@ -82,6 +86,7 @@ const state: OverlayState = {
 };
 
 function save() {
+  persisted.latchedEdge = state.latchedEdge;
   persisted.panelSize = state.panelSize;
   persisted.sidebarListHeight = state.sidebarListHeight;
   persisted.opacity = state.opacity;
@@ -95,23 +100,47 @@ function broadcast() {
   refreshTray(state, win?.isVisible() ?? false);
 }
 
-function anchor() {
-  const saved = persisted.anchor;
-  if (saved && screen.getAllDisplays().some((display) => display.id === saved.displayId)) return saved;
-
-  const display = screen.getPrimaryDisplay();
-  const area = display.workArea;
-
-  return { displayId: display.id, x: area.x, y: Math.round(area.y + area.height / 2 - extent.sidebarHeight / 2) };
+function displayAreas(): DisplayArea[] {
+  return screen.getAllDisplays().map((display) => ({ id: display.id, workArea: display.workArea }));
 }
 
-/** Sizes the window around the sidebar and its open surface. Returns whether the sidebar moved inside it. */
+/** The sidebar body's top-left at full width. A latched one sits on its display's edge. */
+function anchor() {
+  const saved = persisted.anchor;
+  const display = (saved && screen.getAllDisplays().find((candidate) => candidate.id === saved.displayId)) || screen.getPrimaryDisplay();
+  const area = display.workArea;
+  const y = saved && saved.displayId === display.id ? saved.y : Math.round(area.y + area.height / 2 - extent.sidebarHeight / 2);
+  const x = state.latchedEdge !== null ? latchedX(area, state.latchedEdge) : saved && saved.displayId === display.id ? saved.x : area.x;
+
+  return { displayId: display.id, x, y };
+}
+
+/** The pointer is over the sidebar, after the renderer's enter and leave delays. */
+let sidebarHovered = false;
+
+/** A move or a sidebar-edge drag is under way; a latched sidebar stays expanded through it. */
+let dragging = false;
+
+let laidOut = "";
+
+/** Sizes the window around the sidebar and its open surface. Returns whether the sidebar changed inside it. */
 function layout(): boolean {
   if (!win) return false;
   const a = anchor();
-  const display = screen.getDisplayNearestPoint(a);
+  const display = screen.getAllDisplays().find((candidate) => candidate.id === a.displayId) ?? screen.getDisplayNearestPoint(a);
   const area = display.workArea;
-  const side = a.x + SIDEBAR_WIDTH / 2 < area.x + area.width / 2 ? "left" : "right";
+  const side = state.latchedEdge ?? (a.x + SIDEBAR_WIDTH / 2 < area.x + area.width / 2 ? "left" : "right");
+
+  state.collapsed = shouldCollapse({
+    latchedEdge: state.latchedEdge,
+    autoCollapse: state.settings.autoCollapseLatched,
+    hovered: sidebarHovered,
+    panelOpen: state.panel !== null,
+    popoverOpen: state.popover !== null,
+    tooltipShown: extent.tooltip !== null,
+    dragging,
+  });
+  const box = silhouette(a, state.latchedEdge, state.collapsed, extent.sidebarHeight, area);
 
   // A panel or popover slot is wider than any tooltip, so a tooltip only widens a bare sidebar.
   const slot = state.panel
@@ -122,15 +151,21 @@ function layout(): boolean {
         ? { width: TOOLTIP_MAX_WIDTH, height: 0 }
         : null;
   const slotSpan = slot ? PANEL_GAP + slot.width : 0;
-  const height = Math.min(area.height, Math.max(extent.sidebarHeight, slot?.height ?? 0));
-  const x = side === "left" ? a.x : a.x - slotSpan;
-  const y = Math.max(area.y, Math.min(a.y, area.y + area.height - height));
-  const moved = side !== state.side || a.y - y !== state.sidebarOffsetY;
+  const top = box.bodyTop - box.flare;
+  const height = Math.min(area.height, Math.max(box.bodyHeight + 2 * box.flare, slot?.height ?? 0));
+  const x = side === "left" ? box.x : box.x - slotSpan;
+  const y = Math.max(area.y, Math.min(top, area.y + area.height - height));
+  const width = box.width + slotSpan;
   state.side = side;
-  state.sidebarOffsetY = a.y - y;
-  win.setBounds({ x: Math.round(x), y: Math.round(y), width: SIDEBAR_WIDTH + slotSpan, height: Math.round(height) });
-  shape(SIDEBAR_WIDTH + slotSpan, display.scaleFactor);
-  return moved;
+  state.sidebarOffsetY = box.bodyTop - y;
+  win.setBounds({ x: Math.round(x), y: Math.round(y), width, height: Math.round(height) });
+  clipToSurfaces(width, box, display.scaleFactor);
+
+  const key = JSON.stringify([state.side, state.sidebarOffsetY, state.latchedEdge, state.collapsed]);
+  const changed = key !== laidOut;
+  laidOut = key;
+
+  return changed;
 }
 
 // The window's shape is the surfaces it draws, placed as App.tsx places them. Clicks outside them reach the
@@ -139,11 +174,17 @@ function layout(): boolean {
 let lastShape = "";
 
 /** Electron turns the shape into pixels at the window's current scale, so a new scale sets it again. */
-function shape(width: number, scaleFactor: number) {
+function clipToSurfaces(width: number, box: { width: number; bodyHeight: number; flare: number }, scaleFactor: number) {
   // macOS has no window shapes. There the transparent gaps take clicks.
   if (!win || process.platform === "darwin") return;
+  // A latched box's rect spans its flares; the corners beside them are transparent but small.
   const rects: Rectangle[] = [
-    { x: state.side === "left" ? 0 : width - SIDEBAR_WIDTH, y: state.sidebarOffsetY, width: SIDEBAR_WIDTH, height: extent.sidebarHeight },
+    {
+      x: state.side === "left" ? 0 : width - box.width,
+      y: state.sidebarOffsetY - box.flare,
+      width: box.width,
+      height: box.bodyHeight + 2 * box.flare,
+    },
   ];
   if (state.panel) rects.push({ x: slotLeft(state.side), y: 0, ...state.panelSize });
   if (state.popover) {
@@ -601,8 +642,10 @@ function sizeSidebar() {
 }
 
 function maxSidebarListHeight(area: Rectangle, top: number, bottom: number, kind: DragKind): number {
-  // The edge that stays put leaves only the work area on the other side of it to grow into.
-  const room = kind === "sidebar-top" ? bottom - area.y : area.y + area.height - top;
+  // The edge that stays put leaves only the work area on the other side of it to grow into; a latched
+  // sidebar's flares take their share of it.
+  const flare = state.latchedEdge === null ? 0 : FLARE_HEIGHT;
+  const room = kind === "sidebar-top" ? bottom - area.y - flare : area.y + area.height - flare - top;
   const chrome = sidebarHeight(state.threads.length, state.working.length, 0);
 
   return Math.max(SIDEBAR_SLOT_HEIGHT, room - chrome);
@@ -617,12 +660,19 @@ function startDrag(kind: DragKind) {
   const listHeight0 = Math.min(state.threads.length * SIDEBAR_SLOT_HEIGHT, state.sidebarListHeight);
   const side = state.side;
   const area = screen.getDisplayNearestPoint(anchor0).workArea;
-  const bottom0 = Math.min(anchor0.y + extent.sidebarHeight, area.y + area.height);
   const sidebarDrag = kind === "sidebar-top" || kind === "sidebar-bottom";
+  // The body as it shows: a latched one is held inside its flares.
+  const top0 = silhouette(anchor0, state.latchedEdge, false, extent.sidebarHeight, area).bodyTop;
+  const bottom0 = Math.min(top0 + extent.sidebarHeight, area.y + area.height);
+  const grab = { x: anchor0.x - cursor0.x, y: top0 - cursor0.y };
 
-  if (sidebarDrag) persisted.anchor = anchor0;
+  if (sidebarDrag) persisted.anchor = { ...anchor0, y: top0 };
   dragBottom = kind === "sidebar-top" ? bottom0 : null;
   sidebarDragging = sidebarDrag;
+  dragging = kind !== "resize";
+
+  // A drag from the collapsed notch expands it under the cursor.
+  if (dragging && layout()) broadcast();
   let last = cursor0;
   if (dragTimer) clearInterval(dragTimer);
   dragTimer = setInterval(() => {
@@ -632,11 +682,10 @@ function startDrag(kind: DragKind) {
     const dx = cursor.x - cursor0.x;
     const dy = cursor.y - cursor0.y;
     if (kind === "move") {
-      const point = { x: anchor0.x + dx, y: anchor0.y + dy };
-      const area = screen.getDisplayNearestPoint(point).workArea;
-      const x = Math.max(area.x, Math.min(point.x, area.x + area.width - SIDEBAR_WIDTH));
-      const y = Math.max(area.y, Math.min(point.y, area.y + area.height - extent.sidebarHeight));
-      persisted.anchor = { displayId: screen.getDisplayNearestPoint(point).id, x, y };
+      const free = { x: cursor.x + grab.x, y: cursor.y + grab.y };
+      const next = dragStep({ anchor: anchor(), latchedEdge: state.latchedEdge }, free, extent.sidebarHeight, displayAreas());
+      persisted.anchor = next.anchor;
+      state.latchedEdge = next.latchedEdge;
     } else if (kind === "resize") {
       const width = side === "left" ? size0.width + dx : size0.width - dx;
       state.panelSize = {
@@ -644,7 +693,7 @@ function startDrag(kind: DragKind) {
         height: Math.max(PANEL_MIN.height, Math.min(size0.height + dy, area.height)),
       };
     } else {
-      const max = maxSidebarListHeight(area, anchor0.y, bottom0, kind);
+      const max = maxSidebarListHeight(area, top0, bottom0, kind);
       // The list follows the cursor by the pixel, from the height it showed when the drag began.
       const listHeight = Math.max(SIDEBAR_SLOT_HEIGHT, Math.min(listHeight0 + (kind === "sidebar-top" ? -dy : dy), max));
 
@@ -662,6 +711,12 @@ function startDrag(kind: DragKind) {
 function endDrag() {
   if (dragTimer) clearInterval(dragTimer);
   dragTimer = null;
+
+  if (dragging) {
+    dragging = false;
+
+    if (layout()) broadcast();
+  }
 
   // Settle the height main sized the sidebar by, and pin the bottom a top-edge drag kept.
   if (sidebarDragging) {
@@ -840,6 +895,14 @@ onHost("overlay:hover", () => {
   if (win && !win.isFocused()) rememberForeground(win);
 });
 
+onHost("overlay:sidebar-hover", (_event, hovered: boolean) => {
+  if (hovered === sidebarHovered) return;
+
+  sidebarHovered = hovered;
+
+  if (layout()) broadcast();
+});
+
 onHost("overlay:escape", () => {
   if (!win) return;
   openPanel(null);
@@ -966,6 +1029,11 @@ const trayActions = {
 if (!app.requestSingleInstanceLock()) app.quit();
 
 app.whenReady().then(() => {
+  if (persisted.latchedEdge === undefined) {
+    state.latchedEdge = migratedLatchedEdge(persisted.anchor, displayAreas());
+    save();
+  }
+
   createWindow();
   createTray(trayActions);
   registerHotkeys();

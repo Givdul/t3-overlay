@@ -43,6 +43,9 @@ export type PanelSurface = ThreadRef | typeof NEW_THREAD | null;
 /** "slide" fades the panel in out of the sidebar. */
 export type PanelEntrance = "slide" | "instant";
 
+/** A display's left or right edge: the side the sidebar sits on, and the edge it is **Latched** to. */
+export type Side = "left" | "right";
+
 export interface OverlayState {
   t3: T3Status;
   /** This PC's environment id, so the panel can tell a thread on another machine from its own. */
@@ -60,7 +63,12 @@ export interface OverlayState {
   panelEntrance: PanelEntrance;
   panelSize: { width: number; height: number };
   popover: Popover | null;
-  side: "left" | "right";
+  side: Side;
+  /** The work-area edge the sidebar is **Latched** to, or null while it is **Floating**. */
+  latchedEdge: Side | null;
+  /** Whether the **Latched** sidebar rests as its **Auto-collapse** notch. Main decides; the window is sized to it. */
+  collapsed: boolean;
+  /** Top of the sidebar's body in the window. A latched body's flares reach above and below it. */
   sidebarOffsetY: number;
   /** Height in pixels of the thread list. With fewer threads, the sidebar is only as tall as they are. */
   sidebarListHeight: number;
@@ -87,6 +95,8 @@ export interface OverlaySettings {
   compactComposer: boolean;
   /** Opacity, 0 to 1, of the bubbles behind your messages and the agent's. 0 draws no bubbles. */
   bubbles: number;
+  /** **Auto-collapse**: an idle **Latched** sidebar shrinks to a slim notch on its edge. */
+  autoCollapseLatched: boolean;
 }
 
 export const DEFAULT_SETTINGS: OverlaySettings = {
@@ -96,6 +106,7 @@ export const DEFAULT_SETTINGS: OverlaySettings = {
   textOutline: "off",
   compactComposer: true,
   bubbles: 1,
+  autoCollapseLatched: true,
 };
 
 /** Content-sized heights the renderer measures. Main sizes and shapes the window by them. */
@@ -135,7 +146,7 @@ export const SIDEBAR_DIVIDER_HEIGHT = 5;
 export const PANEL_GAP = 6;
 export const POPOVER_SIZE: Record<Popover, { width: number; height: number }> = {
   working: { width: 260, height: 300 },
-  settings: { width: 250, height: 332 },
+  settings: { width: 250, height: 362 },
 };
 export const PANEL_MIN = { width: 360, height: 300 };
 

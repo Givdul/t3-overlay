@@ -49,6 +49,8 @@ export interface OverlayApi {
   dragStart(kind: DragKind): void;
   dragEnd(): void;
   hover(): void;
+  /** The pointer settled on or off the sidebar; main expands or collapses a **Latched** one by it. */
+  sidebarHover(hovered: boolean): void;
   escape(): void;
   sent(): void;
 }
